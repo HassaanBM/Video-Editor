@@ -14,10 +14,22 @@ import time
 import traceback
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Callable
+
+from . import store
 
 MAX_REMEMBERED = 60
 PUBLISH_INTERVAL = 0.2          # seconds; progress spam costs more than it tells
+
+# These two job kinds already write their own, richer log entry from inside
+# app/pipeline.py (cut counts, durations, the works) before they return. Every
+# other kind gets a plain one here instead, so a notification always has
+# somewhere to point: "every finished job is a row in the log" is the whole
+# point of wiring notifications to it, and that was not true before this —
+# clip-finding, the AI review pass, a model download, none of them left a
+# trace anywhere you could click back to.
+_SELF_LOGGED_KINDS = {"analyze", "render"}
 
 
 @dataclass
@@ -200,4 +212,33 @@ class JobManager:
                     pass
             finally:
                 job.finished = time.time()
+                if job.kind not in _SELF_LOGGED_KINDS:
+                    self._log_generic(job)
                 job.publish()
+
+    @staticmethod
+    def _log_generic(job: "Job") -> None:
+        """A plain log row for a job kind that does not write its own.
+
+        Never allowed to take the worker thread down with it — a logging
+        failure is a missing row, not a reason every future job should also
+        fail to run.
+        """
+        try:
+            when = job.started or job.created
+            store.log_job({
+                "id": job.id, "kind": job.kind,
+                "project_id": (job.result or {}).get("project_id"),
+                "title": job.title,
+                "started_at": datetime.fromtimestamp(when).isoformat(timespec="seconds"),
+                "finished_at": datetime.fromtimestamp(job.finished).isoformat(timespec="seconds"),
+                "status": job.status,
+                "source_duration": None, "output_duration": None,
+                "removed_seconds": None, "cuts": None,
+                "accepted": None, "rejected": None, "model": None,
+                "elapsed": round(job.finished - when, 2),
+                "error": job.error or None,
+                "detail": job.result or {},
+            })
+        except Exception:
+            pass

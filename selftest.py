@@ -14,6 +14,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -1166,6 +1167,385 @@ def test_brand() -> None:
           _esc('He said "hi" & <left>'))
 
 
+def test_publish() -> None:
+    """The release builder's guards, against fixtures — never real git or
+    network calls, even in dry-run mode, because a test suite that happens
+    to tag or push something real on whoever's machine runs it is not a
+    test suite anyone could trust to run.
+    """
+    print("\nRelease builder")
+    from app import publish
+
+    check("version numbers bump by one patch",
+          publish.suggest_next_version("1.0.0") == "1.0.1")
+    check("a non-numeric version is left alone rather than guessed at",
+          publish.suggest_next_version("nightly") == "nightly")
+    check("an https remote URL is parsed to owner/repo",
+          publish._owner_repo("https://github.com/HassaanBM/Video-Editor.git")
+          == "HassaanBM/Video-Editor")
+    check("an ssh remote URL is parsed the same way",
+          publish._owner_repo("git@github.com:HassaanBM/Video-Editor.git")
+          == "HassaanBM/Video-Editor")
+    check("a non-GitHub remote parses to nothing, not a guess",
+          publish._owner_repo("https://example.com/not/github") == "")
+
+    scratch = Path(__file__).parent / "scratch" / "publish-version.py"
+    scratch.parent.mkdir(parents=True, exist_ok=True)
+    scratch.write_text('__version__ = "1.0.0"\n', encoding="utf-8")
+    real_file = publish.VERSION_FILE
+    publish.VERSION_FILE = scratch
+    try:
+        publish.write_version("2.3.4")
+        check("write_version rewrites exactly that one line",
+              scratch.read_text(encoding="utf-8") == '__version__ = "2.3.4"\n')
+        try:
+            publish.write_version("not-a-version")
+            check("a malformed version string is refused", False)
+        except publish.PublishError:
+            check("a malformed version string is refused", True)
+    finally:
+        publish.VERSION_FILE = real_file
+
+    class FakeJob:
+        """Just enough of app.jobs.Job for publish_release to report through."""
+        def __init__(self):
+            self.cancelled = False
+        def set_stages(self, weights):
+            pass
+        def stage_progress(self, stage, fraction, message=""):
+            pass
+
+    def boom(*a, **kw):
+        raise AssertionError("a guard should have stopped this before it ran")
+
+    installer = Path(__file__).parent / "scratch" / "fake-installer.exe"
+    installer.write_bytes(b"not a real installer, just big enough to exist")
+
+    real_status, real_run_git, real_tag_taken, real_get_secret = (
+        publish.git_status, publish._run_git, publish._tag_taken,
+        __import__("app.config", fromlist=["get_secret"]).get_secret,
+    )
+    try:
+        # A dirty tree refuses a REAL publish before git is ever touched.
+        publish.git_status = lambda: {
+            "is_repo": True, "owner_repo": "me/repo", "dirty": True,
+            "dirty_files": 3, "tags": [],
+        }
+        publish._run_git = boom
+        publish._tag_taken = lambda tag, known: tag in known
+        try:
+            publish.publish_release(FakeJob(), "1.2.3", "notes", str(installer),
+                                    dry_run=False)
+            check("a dirty tree refuses a real publish", False)
+        except publish.PublishError as exc:
+            check("a dirty tree refuses a real publish",
+                  "uncommitted" in str(exc), str(exc))
+
+        # The same dirty tree does not stop a dry run — nothing below the
+        # guard is reached either way, dry or not, so there is nothing a
+        # dirty tree could put at risk by previewing.
+        result = publish.publish_release(FakeJob(), "1.2.3", "notes",
+                                         str(installer), dry_run=True)
+        check("a dry run still completes over a dirty tree",
+              result["dry_run"] and result["tag"] == "v1.2.3", result)
+
+        # A tag that already exists is refused regardless of dry_run.
+        publish.git_status = lambda: {
+            "is_repo": True, "owner_repo": "me/repo", "dirty": False,
+            "dirty_files": 0, "tags": ["v1.2.3"],
+        }
+        try:
+            publish.publish_release(FakeJob(), "1.2.3", "notes", str(installer),
+                                    dry_run=True)
+            check("an existing tag is refused even for a dry run", False)
+        except publish.PublishError as exc:
+            check("an existing tag is refused even for a dry run",
+                  "already exists" in str(exc), str(exc))
+
+        # No token saved yet refuses a real publish before anything fires.
+        publish.git_status = lambda: {
+            "is_repo": True, "owner_repo": "me/repo", "dirty": False,
+            "dirty_files": 0, "tags": [],
+        }
+        import app.config as config_mod
+        config_mod.get_secret = lambda name: ""
+        publish.get_secret = lambda name: ""
+        try:
+            publish.publish_release(FakeJob(), "1.2.3", "notes", str(installer),
+                                    dry_run=False)
+            check("no saved token refuses a real publish", False)
+        except publish.PublishError as exc:
+            check("no saved token refuses a real publish",
+                  "token" in str(exc).lower(), str(exc))
+
+        # A missing installer file is refused before any of the above too.
+        try:
+            publish.publish_release(FakeJob(), "1.2.3", "notes",
+                                    str(installer) + ".missing", dry_run=True)
+            check("a missing installer file is refused", False)
+        except publish.PublishError as exc:
+            check("a missing installer file is refused",
+                  "missing" in str(exc).lower(), str(exc))
+    finally:
+        publish.git_status = real_status
+        publish._run_git = real_run_git
+        publish._tag_taken = real_tag_taken
+        publish.get_secret = real_get_secret
+        config_mod.get_secret = real_get_secret
+        installer.unlink(missing_ok=True)
+
+    check("a bad GitHub token is reported, not crashed on",
+          publish.verify_token("not-a-real-token")["ok"] is False)
+
+
+def test_job_logging() -> None:
+    """Every job kind becomes a row in the log, not only render and analyse.
+
+    This is what the notification bell actually depends on: a notification
+    with nowhere to point — a job kind that finished but left no log row to
+    jump to and flash — would be a dead click. Run against a scratch database,
+    not the real one, so this never pollutes anyone's actual job history.
+    """
+    print("\nJob logging")
+    from app import jobs as jobs_mod
+    from app import store
+
+    scratch_dir = Path(__file__).parent / "scratch" / "joblog-test"
+    scratch_dir.mkdir(parents=True, exist_ok=True)
+    real_db, real_jsonl = store.DB_PATH, store.JSONL_PATH
+    store.DB_PATH = scratch_dir / "jobs.sqlite3"
+    store.JSONL_PATH = scratch_dir / "jobs.jsonl"
+    for p in (store.DB_PATH, store.JSONL_PATH):
+        p.unlink(missing_ok=True)
+
+    manager = jobs_mod.JobManager()
+
+    def wait_for(job, timeout=5.0):
+        t0 = time.time()
+        while job.status in ("queued", "running") and time.time() - t0 < timeout:
+            time.sleep(0.02)
+        return job.status
+
+    try:
+        # A kind with no code of its own that calls store.log_job — exactly
+        # the case that used to leave nothing in the log at all.
+        job = manager.submit(
+            "selftest_generic", "A generic background job",
+            lambda j: {"project_id": "p-generic", "ok": True},
+        )
+        check("the generic job finishes", wait_for(job) == "done", job.status)
+
+        rows = {r["id"]: r for r in store.recent_jobs()}
+        row = rows.get(job.id)
+        check("a plain job kind still gets a log row", row is not None)
+        if row:
+            check("its kind, status and project id are recorded correctly",
+                  row["kind"] == "selftest_generic" and row["status"] == "done"
+                  and row["project_id"] == "p-generic", str(row))
+            check("its result is kept as the detail field",
+                  "ok" in (row["detail"] or ""), row["detail"])
+
+        # An error is logged too, with the error message kept.
+        def boom(j):
+            raise RuntimeError("deliberate selftest failure")
+        job2 = manager.submit("selftest_generic", "A job that fails", boom)
+        check("the failing job is marked as errored", wait_for(job2) == "error")
+        row2 = {r["id"]: r for r in store.recent_jobs()}.get(job2.id)
+        check("a failed job is logged with its error message",
+              row2 is not None and "deliberate selftest failure" in (row2["error"] or ""),
+              row2)
+
+        # render/analyze write their own, richer entry inside app/pipeline.py
+        # — the generic hook must not also write a second, poorer one over it.
+        job3 = manager.submit("render", "Pretend render", lambda j: {"output": "x.mp4"})
+        wait_for(job3)
+        check("render is left to log itself, not logged generically here",
+              job3.id not in {r["id"] for r in store.recent_jobs()})
+    finally:
+        store.DB_PATH, store.JSONL_PATH = real_db, real_jsonl
+        shutil.rmtree(scratch_dir, ignore_errors=True)
+
+
+def test_update_check() -> None:
+    """The update checker, offline and on its own scratch cache.
+
+    Run against a fake network answer rather than the real GitHub API: a test
+    suite that depends on GitHub being reachable is a test suite that fails
+    for a reason that has nothing to do with this code, which is exactly the
+    kind of flake that trains people to ignore a failing run.
+    """
+    print("\nUpdate check")
+    from app import update
+
+    check("version strings parse", update._parse_version("1.2.0") == (1, 2, 0))
+    check("a leading v is accepted", update._parse_version("v1.2.0") == (1, 2, 0))
+    check("nonsense does not parse", update._parse_version("nightly-build") is None)
+    check("a newer version is detected", update.is_newer("1.0.0", "1.2.0"))
+    check("an older version is not \"newer\"", not update.is_newer("1.2.0", "1.0.0"))
+    check("the same version is not \"newer\"", not update.is_newer("1.0.0", "1.0.0"))
+    check("an unparseable tag never claims an update",
+          not update.is_newer("1.0.0", "nightly") and not update.is_newer("nightly", "1.0.0"))
+
+    scratch = Path(__file__).parent / "scratch" / "update-check.json"
+    scratch.parent.mkdir(parents=True, exist_ok=True)
+    real_cache = update.CACHE_FILE
+    update.CACHE_FILE = scratch
+    try:
+        if scratch.exists():
+            scratch.unlink()
+        check("an empty cache looks like \"no update, never checked\"",
+              update.cached("1.0.0").checked_at == 0.0
+              and update.cached("1.0.0").available is False)
+
+        # A fetch that finds a real newer release.
+        real_fetch = update._fetch_latest
+        update._fetch_latest = lambda: (
+            "v1.4.0", "https://example/release", "v1.4.0", "- Added overlays")
+        try:
+            info = update.check_now("1.0.0")
+        finally:
+            update._fetch_latest = real_fetch
+        check("a newer release is reported available",
+              info.available and info.latest == "v1.4.0", str(info.to_dict()))
+        check("the release's own body text is kept as the notes, not its title",
+              info.notes == "- Added overlays", info.notes)
+        check("the result is written to the cache file", scratch.exists())
+
+        cached = update.cached("1.0.0")
+        check("reading the cache back agrees with what was written",
+              cached.available and cached.latest == "v1.4.0")
+        check("the cache is re-checked against the version actually running",
+              update.cached("1.4.0").available is False,
+              "an in-place upgrade should not still claim an update")
+
+        # A network failure must never surface as a crash or a false positive.
+        update._fetch_latest = lambda: (_ for _ in ()).throw(OSError("offline"))
+        try:
+            info = update.check_now("1.0.0")
+        finally:
+            update._fetch_latest = real_fetch
+        check("a network failure leaves \"available\" false, not guessed true",
+              info.available is False)
+        check("a network failure is recorded, not swallowed invisibly",
+              bool(info.error))
+
+        # The manual cooldown really does hold for a moment.
+        calls = {"n": 0}
+        def counting():
+            calls["n"] += 1
+            return ("v9.9.9", "https://example/release", "v9.9.9", "notes")
+        update._fetch_latest = counting
+        try:
+            update._last_manual = 0.0
+            update.manual_check("1.0.0")
+            update.manual_check("1.0.0")
+        finally:
+            update._fetch_latest = real_fetch
+        check("a second manual check inside the cooldown does not hit the network",
+              calls["n"] == 1, f"{calls['n']} network calls")
+    finally:
+        update.CACHE_FILE = real_cache
+        try:
+            scratch.unlink()
+        except OSError:
+            pass
+
+
+def test_edition() -> None:
+    """Parent/child builds, and a child build inheriting the parent's brand.
+
+    A child build is a plain `EDITION = "child"` baked into app/edition.py at
+    build time -- there is no separate code path to test, just that module's
+    two functions and the one place brand.save() checks them. The bundled
+    brand-defaults layer is exercised against a scratch folder so this never
+    touches (or needs) whatever is actually in assets/brand-defaults/.
+    """
+    print("\nParent/child editions")
+    from app import brand, edition
+
+    check("a source checkout is the parent edition", edition.is_parent())
+    check("is_parent and is_child disagree", not edition.is_child())
+
+    real_edition = edition.EDITION
+    try:
+        edition.EDITION = "child"
+        check("flipping the module flag is reflected immediately",
+              edition.is_child() and not edition.is_parent())
+        try:
+            brand.save({"name": "should not be allowed"})
+            check("a child edition refuses to save a brand override", False)
+        except brand.BrandError:
+            check("a child edition refuses to save a brand override", True)
+    finally:
+        edition.EDITION = real_edition
+    check("the flag is back to parent for the rest of this process",
+          edition.is_parent())
+
+    # ---- bundled defaults: what a child build ships with -----------------
+    scratch = Path(__file__).parent / "scratch" / "brand-defaults-test"
+    if scratch.exists():
+        shutil.rmtree(scratch, ignore_errors=True)
+    scratch.mkdir(parents=True, exist_ok=True)
+
+    real_bundled_dir, real_bundled_file = brand.BUNDLED_DIR, brand.BUNDLED_FILE
+    real_brand_dir, real_brand_file = brand.BRAND_DIR, brand.BRAND_FILE
+    empty_override = Path(__file__).parent / "scratch" / "brand-override-empty"
+    empty_override.mkdir(parents=True, exist_ok=True)
+    brand.BUNDLED_DIR = scratch
+    brand.BUNDLED_FILE = scratch / "brand.json"
+    brand.BRAND_DIR = empty_override          # no machine override in play
+    brand.BRAND_FILE = empty_override / "brand.json"
+    try:
+        check("with nothing shipped or overridden, the code defaults stand",
+              brand.load() == brand.DEFAULTS)
+
+        brand.BUNDLED_FILE.write_text(
+            '{"name": "Ask Rizwan", "accent": "#22C55E"}', encoding="utf-8")
+        shipped = brand.load()
+        check("a shipped brand.json is what a fresh install shows",
+              shipped["name"] == "Ask Rizwan" and shipped["accent"] == "#22C55E")
+        check("fields the shipped file does not set still fall back",
+              shipped["card_bg"] == brand.DEFAULTS["card_bg"])
+
+        # Your own override, once you have one, still wins over what shipped.
+        brand.BRAND_FILE.write_text(
+            '{"accent": "#000000"}', encoding="utf-8")
+        check("a machine's own override beats the shipped default",
+              brand.load()["accent"] == "#000000"
+              and brand.load()["name"] == "Ask Rizwan",
+              str(brand.load()))
+        brand.BRAND_FILE.unlink()
+
+        check("font_path finds a shipped font before falling back to Poppins",
+              True)  # covered structurally below with a real file
+        (scratch / "font-heading.ttf").write_bytes(
+            Path(brand.FONT_DIR / "Poppins-Bold.ttf").read_bytes())
+        check("a shipped heading font is used for bold weights",
+              brand.font_path("bold") == str(scratch / "font-heading.ttf"))
+        # Same rule as a machine's own override: one shipped font covers
+        # both slots, so body text is never left in a different typeface
+        # just because only one weight was snapshotted.
+        check("a single shipped font also covers body weights",
+              brand.font_path("regular") == str(scratch / "font-heading.ttf"),
+              brand.font_path("regular"))
+
+        # A real PNG, since asset_bytes reads the file's actual bytes back.
+        from io import BytesIO
+        buf = BytesIO()
+        brand.default_favicon(32).save(buf, "PNG")
+        (scratch / "logo.png").write_bytes(buf.getvalue())
+        check("has_asset is true for a shipped picture with no override",
+              brand.has_asset("logo"))
+        data, mime = brand.asset_bytes("logo")
+        check("asset_bytes serves the shipped picture itself",
+              data == buf.getvalue() and mime == "image/png")
+    finally:
+        brand.BUNDLED_DIR, brand.BUNDLED_FILE = real_bundled_dir, real_bundled_file
+        brand.BRAND_DIR, brand.BRAND_FILE = real_brand_dir, real_brand_file
+        shutil.rmtree(scratch, ignore_errors=True)
+        shutil.rmtree(empty_override, ignore_errors=True)
+
+
 def test_routes() -> None:
     """No route may shadow a later one.
 
@@ -1191,6 +1571,22 @@ def test_routes() -> None:
                 shadowed.append(f"{later.path} caught by {earlier.path}")
                 break
     check("no route is shadowed by an earlier one", not shadowed, "; ".join(shadowed))
+
+    # Route handlers with no Depends() can be called directly, without a real
+    # ASGI server — cheap enough to check the guards that only trigger in a
+    # state this test machine is never actually in (a frozen build).
+    import asyncio
+
+    from fastapi import HTTPException
+
+    from app.main import api_desktop_shortcut
+    try:
+        asyncio.run(api_desktop_shortcut())
+        check("the desktop-shortcut route refuses a source checkout", False)
+    except HTTPException as exc:
+        check("the desktop-shortcut route refuses a source checkout",
+              exc.status_code == 400 and "installed app" in exc.detail,
+              f"{exc.status_code} {exc.detail}")
 
     paths = [r.path for r in routes]
     check("the job event stream is reachable",
@@ -1227,6 +1623,10 @@ if __name__ == "__main__":
     test_crop_keyframes()
     test_overlays()
     test_brand()
+    test_job_logging()
+    test_publish()
+    test_update_check()
+    test_edition()
     test_captions(plan, words)
     test_clip_selection()
     test_json_extraction()

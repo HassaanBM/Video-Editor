@@ -39,6 +39,53 @@ Then open **Setup** and download the speech model (about 90 MB, once). ffmpeg is
 detected automatically if it's on your PATH; on Windows there's a download
 button if it isn't.
 
+### Or install it as a standalone app (Windows)
+
+If you'd rather not run from source: [download the latest installer from
+GitHub](https://github.com/HassaanBM/Video-Editor/releases/latest), run it,
+and launch Softcut from the Start Menu like any other program. No Python, no
+`run.bat`, nothing to set up — it's the same app, just packaged.
+
+This needs no admin rights; it installs under your own user profile. Your
+projects, cache, settings and the speech model still live in
+`%LOCALAPPDATA%\Softcut`, exactly as they do running from source — the
+installer only changes *where the program itself is*, never where your data
+is, so you can switch between a source checkout and the installed build
+without losing anything.
+
+**Updates are never automatic.** On launch (and whenever you have internet),
+Softcut quietly checks whether a newer release exists on GitHub and shows a
+small notice if so, with a link to it — it never downloads or installs
+anything by itself. With no internet, that check is skipped and the app keeps
+running on the version it already has. See **Setup → About** to check by
+hand or see what version you're on.
+
+**Building the installer yourself** (only needed if you're packaging a
+release, not to use the app):
+
+```powershell
+.\installer\build.bat         :: your own build — Brand, Design, everything
+.\installer\build.bat child   :: the one to actually hand out
+```
+
+Runs PyInstaller to bundle the app (`dist\Softcut\`), then Inno Setup to wrap
+that into one Setup `.exe` in `installer\output\`. Needs
+[Inno Setup](https://jrsoftware.org/isdl.php) installed; PyInstaller is
+installed into `.venv` automatically on first run of the script.
+
+**Parent vs. child builds.** `build.bat` with no argument is the parent build
+— the one with Brand and Design, for your own machine. `build.bat child`
+snapshots whatever your Brand screen is currently set to, bakes it in as the
+look a fresh install shows, and builds without those two editing screens at
+all. That's the file you actually send someone (`installer\output\Softcut-
+Setup-<version>.exe`, no suffix); the parent build gets a `-full` suffix so
+the two never get mixed up.
+
+To publish a release: set up Brand the way you want, bump `app/version.py`,
+run `build.bat child`, tag the commit to match (`v1.2.0`), and attach the
+resulting `.exe` to a GitHub release at that tag — that tag name is what the
+update check compares against.
+
 ## Using it
 
 1. **Add a video** — paste a link, upload a file, or give the full path to a
@@ -192,6 +239,23 @@ wrong 20-second cut is a different order of mistake from a wrong 0.2-second one.
   them, so there is nothing to set up and nothing to go stale
 - the browser's own video controls, with playback speed from 0.25× to 4×
 - responsive down to 380 px
+- a standalone Windows installer (PyInstaller + Inno Setup), with a quiet,
+  manual-only update check against GitHub releases — see
+  [Running it](#running-it)
+- **parent/child builds**: a child build (the one you hand out) follows
+  whatever Brand you had set when you built it and has no Brand or Design
+  screens of its own — see [Running it](#running-it)
+- a slimmer top bar (Library, Editor, and icon buttons for notifications and
+  Settings) and a redesigned Settings page: a side nav of sections — About,
+  **Version & Publish** (version, update check, the auto-update toggle),
+  Health, Speech model, AI assistance, Clip finding, Storage, Recent jobs,
+  Appearance (the theme picker lives here now), Desktop shortcut, and —
+  parent builds only — Brand and Design, nested in rather than top-level tabs
+- the bell: every finished job pops a notification under it that fades on its
+  own (hover to pause the fade), with a running list you can reopen any time.
+  Clicking one jumps to Recent jobs and flashes the exact log row it came
+  from — which is also why every job kind now writes a log row, not only
+  rendering and analysis
 
 All three phases from PLAN.md are built.
 
@@ -219,10 +283,14 @@ trusting the container's duration field, across plans with 1, 5 and 11 cuts.
 | Finished videos | your chosen output folder (default `~\Videos\Softcut`) |
 | Settings | `%LOCALAPPDATA%\Softcut\settings.json` |
 | Job log | `%LOCALAPPDATA%\Softcut\logs\softcut.sqlite3` + `jobs.jsonl` |
+| Brand (logo, colours, fonts) | `%LOCALAPPDATA%\Softcut\brand\` |
+| Last update-check result | `%LOCALAPPDATA%\Softcut\update-check.json` |
 
 Cache and temp are cleared on the schedule you pick in Setup (daily, 3 days,
 weekly, monthly, never) and capped by size. Models, projects and your output
-folder are never cleared automatically.
+folder are never cleared automatically. All of this is the same whether you
+run from source or from the installed app — installing or uninstalling the
+packaged build never touches any of it.
 
 ## Notes from real footage
 

@@ -15,11 +15,33 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .config import DATA_ROOT
+from . import edition
+from .config import DATA_ROOT, PROJECT_ROOT
 
 BRAND_DIR = DATA_ROOT / "brand"
 BRAND_FILE = BRAND_DIR / "brand.json"
-FONT_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+FONT_DIR = PROJECT_ROOT / "assets" / "fonts"
+
+# What a build SHIPS with — a snapshot `installer\build.bat child` takes of
+# whatever you have configured on the Brand screen at the moment you cut a
+# child release. It sits between the generic code defaults and a machine's
+# own override file: a fresh install of a child build has no override file
+# yet, so this is what it shows until (if ever) someone edits it by hand
+# outside the app. A parent build reads it the same way, which just means
+# "what I last snapshotted" rather than anything mysterious.
+BUNDLED_DIR = PROJECT_ROOT / "assets" / "brand-defaults"
+BUNDLED_FILE = BUNDLED_DIR / "brand.json"
+
+
+def _bundled_theme() -> dict:
+    try:
+        if BUNDLED_FILE.exists():
+            raw = json.loads(BUNDLED_FILE.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return raw
+    except Exception:
+        pass
+    return {}
 
 # Measured from the reference edit, not invented: card background, the orange
 # rail and kicker, the ghost numeral behind the number, and the muted blue of
@@ -59,6 +81,7 @@ _SYSTEM_FALLBACKS = {
 
 def load() -> dict:
     out = dict(DEFAULTS)
+    out.update({k: v for k, v in _bundled_theme().items() if k in DEFAULTS})
     try:
         if BRAND_FILE.exists():
             raw = json.loads(BRAND_FILE.read_text(encoding="utf-8"))
@@ -70,6 +93,12 @@ def load() -> dict:
 
 
 def save(patch: dict) -> dict:
+    if not edition.is_parent():
+        # Never reached through the API — the routes refuse this first — but
+        # a child build is not meant to end up with its own override file
+        # sitting next to the one the installer shipped, so the guard lives
+        # here too rather than only at the edge.
+        raise BrandError("This build follows its publisher's brand.")
     current = load()
     current.update({k: v for k, v in (patch or {}).items() if k in DEFAULTS})
     BRAND_DIR.mkdir(parents=True, exist_ok=True)
@@ -90,6 +119,15 @@ def font_path(weight: str = "bold") -> str:
     other = BRAND_DIR / f"font-{'body' if slot == 'heading' else 'heading'}.ttf"
     if other.exists():
         return str(other)
+
+    # What the build shipped with, if a release snapshot included one —
+    # between your own machine's override and the plain Poppins fallback.
+    shipped = BUNDLED_DIR / f"font-{slot}.ttf"
+    if shipped.exists():
+        return str(shipped)
+    shipped_other = BUNDLED_DIR / f"font-{'body' if slot == 'heading' else 'heading'}.ttf"
+    if shipped_other.exists():
+        return str(shipped_other)
 
     bundled = FONT_DIR / f"Poppins-{_WEIGHT_FILES[weight]}.ttf"
     if bundled.exists():
@@ -150,8 +188,18 @@ class BrandError(RuntimeError):
 
 
 def asset_path(name: str) -> Path | None:
+    """Your own override file — never the generic default, never what the
+    build shipped with. Used by the Brand screen to say "Yours" vs not."""
     p = BRAND_DIR / f"{name}.png"
     return p if name in ASSETS and p.exists() else None
+
+
+def has_asset(name: str) -> bool:
+    """Whether the header/page actually has a picture to show for `name` —
+    your own override, or one the build shipped with."""
+    if asset_path(name) is not None:
+        return True
+    return name in ASSETS and (BUNDLED_DIR / f"{name}.png").exists()
 
 
 def brand_font_path(slot: str) -> Path | None:
@@ -367,12 +415,16 @@ def default_logo(width: int = 360, height: int = 120):
 
 
 def asset_bytes(name: str) -> tuple[bytes, str]:
-    """The picture to serve for `name` — yours if you set one, else drawn."""
+    """The picture to serve for `name` — yours, then what the build
+    shipped with, then one drawn from the colours above."""
     from io import BytesIO
 
     p = asset_path(name)
     if p:
         return p.read_bytes(), "image/png"
+    shipped = BUNDLED_DIR / f"{name}.png"
+    if name in ASSETS and shipped.exists():
+        return shipped.read_bytes(), "image/png"
     img = {"favicon": default_favicon, "og": default_og}.get(name)
     if img is None:
         raise BrandError(f"No image for {name}.")
@@ -388,7 +440,9 @@ def version() -> int:
     which are both generated and would otherwise keep showing yesterday's
     colours.
     """
-    stamps = [_stamp(BRAND_FILE if BRAND_FILE.exists() else None)]
+    stamps = [_stamp(BRAND_FILE if BRAND_FILE.exists() else None),
+              _stamp(BUNDLED_FILE if BUNDLED_FILE.exists() else None)]
     stamps += [_stamp(asset_path(n)) for n in ASSETS]
+    stamps += [_stamp(BUNDLED_DIR / f"{n}.png") for n in ASSETS]
     stamps += [_stamp(brand_font_path(s)) for s in FONT_SLOTS]
     return max(stamps) if stamps else 0

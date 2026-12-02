@@ -27,17 +27,51 @@ from fastapi.staticfiles import StaticFiles
 
 from . import analyze as rules
 from . import (
-    brains, brand, captions as caps, edl, ingest, media, music,
-    overlays as overlays_mod, pipeline, reframe, setup as setup_mod, store,
-    transcript,
+    brains, brand, captions as caps, drive as drive_mod, edl, ingest, media,
+    music, overlays as overlays_mod, pipeline, publish, reframe,
+    scheduler as scheduler_mod, setup as setup_mod, store, transcript, update,
 )
+from . import edition as edition_mod
+from .version import __version__ as APP_VERSION
 from .config import (
-    DATA_ROOT, MUSIC_DIR, Settings, TEMP_DIR, WEB_DIR, detect_hardware,
+    DATA_ROOT, FROZEN, MUSIC_DIR, Settings, TEMP_DIR, WEB_DIR, detect_hardware,
     ensure_dirs, save_secret,
 )
 from .jobs import JobManager
 
 manager = JobManager()
+
+
+def _on_scheduled_found(source: dict, item: object) -> None:
+    if isinstance(item, Path):
+        label = item.name
+
+        def work(job):
+            return pipeline.ingest_and_analyze(job, state.settings, state.hardware, path=item)
+
+    elif isinstance(item, dict):  # a Google Drive file descriptor: {id, name, ...}
+        label = item.get("name", item.get("id", "file"))
+
+        def work(job):
+            job.report(0.02, f"Downloading {label} from Google Drive…")
+            local_path = drive_mod.download_file(
+                item["id"], label,
+                progress=lambda f, m: job.report(f * 0.2, m),
+            )
+            return pipeline.ingest_and_analyze(
+                job, state.settings, state.hardware, path=local_path
+            )
+
+    else:
+        label = str(item)
+
+        def work(job):
+            return pipeline.ingest_and_analyze(job, state.settings, state.hardware, url=label)
+
+    manager.submit("analyze", f"{label} (scheduled: {source['label']})", work)
+
+
+scheduler = scheduler_mod.Scheduler(_on_scheduled_found)
 
 
 class State:
@@ -77,7 +111,19 @@ async def lifespan(_app: FastAPI):
 
         manager.submit("setup_model", "Getting the speech model (one time)", fetch_model)
 
+    # Never blocks startup and never touches the network if a recent check is
+    # already cached -- see app/update.py for the full policy (no force
+    # upgrades, silent on any failure, including no internet at all). The
+    # "automatic" toggle only gates THIS call; a manual "Check now" click
+    # always goes through api_update_check below regardless of it.
+    if state.settings.auto_update_enabled:
+        update.background_check(APP_VERSION)
+
+    scheduler.start()
+
     yield
+
+    scheduler.stop()
 
 
 app = FastAPI(title="Softcut", docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -152,9 +198,26 @@ async def index() -> HTMLResponse:
     return _page("index.html")
 
 
+def _require_parent() -> None:
+    """Refuses a request that only the parent build is allowed to make.
+
+    Brand editing and the Design gallery are how the look gets decided, not
+    how it is shown — a child build still reads the brand (its favicon, its
+    logo, its overlay colours all come from the same `brand.load()` everyone
+    else uses) but it never gets to change it. That is the whole point of a
+    child following the parent's guardrails.
+    """
+    if not edition_mod.is_parent():
+        raise HTTPException(
+            403, "This build follows its publisher's brand and design — "
+                 "there is nothing to edit here."
+        )
+
+
 @app.get("/components", response_class=HTMLResponse)
 async def components() -> HTMLResponse:
     """Every UI component on one page, rendered by the app's own stylesheet."""
+    _require_parent()
     return _page("components.html")
 
 
@@ -163,6 +226,8 @@ async def components() -> HTMLResponse:
 @app.get("/api/state")
 async def api_state() -> JSONResponse:
     return JSONResponse({
+        "version": APP_VERSION,
+        "update": update.cached(APP_VERSION).to_dict(),
         "settings": state.settings.__dict__,
         "hardware": state.hardware.__dict__,
         "health": setup_mod.health(state.settings),
@@ -178,8 +243,11 @@ async def api_state() -> JSONResponse:
         "overlay_kinds": overlays_mod.kinds(),
         "overlay_zones": overlays_mod.zones(),
         "brand": brand.load(),
-        "brand_logo": brand.asset_path("logo") is not None,
+        "brand_logo": brand.has_asset("logo"),
         "brand_v": brand.version(),
+        "edition": edition_mod.EDITION,
+        "is_parent": edition_mod.is_parent(),
+        "frozen": FROZEN,
         "reframe_options": reframe.options(),
         "duck_strengths": music.strengths(),
         "music_library": music_library(),
@@ -220,6 +288,199 @@ async def api_health() -> JSONResponse:
 
 
 # -------------------------------------------------------------------- setup ---
+
+def _ps_quote(value: str) -> str:
+    """PowerShell single-quoted literal: only `'` needs escaping, as `''`."""
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+@app.post("/api/desktop-shortcut")
+async def api_desktop_shortcut() -> JSONResponse:
+    """A Start-Menu-free way in: a .lnk on the Desktop pointing at this exe.
+
+    Only makes sense for an installed build — a source checkout has no single
+    .exe to point a shortcut at, it's `.venv\\Scripts\\python.exe -m app.main`,
+    which is not a thing anyone wants to double-click.
+
+    Built with PowerShell's WScript.Shell COM object rather than a pip
+    dependency (pywin32 or winshell) that exists for this one file format and
+    nothing else this app needs — every Windows machine already has
+    PowerShell, so this adds nothing to the install.
+    """
+    if not FROZEN:
+        raise HTTPException(
+            400, "A desktop shortcut needs the installed app, not a source "
+                 "checkout — there is no single .exe yet to point it at."
+        )
+    if os.name != "nt":
+        raise HTTPException(400, "Desktop shortcuts are Windows-only for now.")
+
+    exe = Path(sys.executable)
+    desktop = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop"
+    if not desktop.is_dir():
+        raise HTTPException(404, f"No Desktop folder found at {desktop}.")
+    link = desktop / f"{(brand.load().get('name') or 'Softcut').strip()}.lnk"
+
+    script = (
+        "$s = New-Object -ComObject WScript.Shell; "
+        f"$sc = $s.CreateShortcut({_ps_quote(str(link))}); "
+        f"$sc.TargetPath = {_ps_quote(str(exe))}; "
+        f"$sc.WorkingDirectory = {_ps_quote(str(exe.parent))}; "
+        f"$sc.IconLocation = {_ps_quote(str(exe) + ',0')}; "
+        "$sc.Save()"
+    )
+    no_window = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    try:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            check=True, capture_output=True, timeout=15, creationflags=no_window,
+        )
+    except Exception as exc:
+        detail = getattr(exc, "stderr", b"")
+        detail = detail.decode("utf-8", "replace")[:300] if isinstance(detail, bytes) else str(exc)
+        raise HTTPException(500, f"Could not create the shortcut: {detail or exc}")
+    return JSONResponse({"ok": True, "path": str(link)})
+
+
+@app.post("/api/update/check")
+async def api_update_check() -> JSONResponse:
+    info = await asyncio.get_running_loop().run_in_executor(
+        None, update.manual_check, APP_VERSION
+    )
+    return JSONResponse(info.to_dict())
+
+
+# -------------------------------------------------------- publish (parent) ---
+
+@app.get("/api/publish/status")
+async def api_publish_status() -> JSONResponse:
+    _require_parent()
+    return JSONResponse(publish.describe())
+
+
+@app.post("/api/publish/token")
+async def api_publish_token(payload: dict) -> JSONResponse:
+    """Verifies a GitHub token against GitHub itself before saving it.
+
+    Never read back out over the API — the same rule /api/ai/key follows.
+    """
+    _require_parent()
+    token = str((payload or {}).get("token", "")).strip()
+    if not token:
+        raise HTTPException(400, "Paste a token first.")
+    result = publish.verify_token(token)
+    if result.get("ok"):
+        publish.set_token(token)
+    return JSONResponse(result)
+
+
+@app.post("/api/publish/build")
+async def api_publish_build(payload: dict | None = None) -> JSONResponse:
+    _require_parent()
+    version = str((payload or {}).get("version", "") or "").strip()
+
+    def work(job):
+        return publish.build_child(job, version)
+
+    job = manager.submit("publish_build", f"Build v{version}" if version else "Build",
+                         work)
+    return JSONResponse({"job_id": job.id})
+
+
+@app.post("/api/publish/release")
+async def api_publish_release(payload: dict) -> JSONResponse:
+    _require_parent()
+    version = str((payload or {}).get("version", "")).strip()
+    notes = str((payload or {}).get("notes", "") or "")
+    installer_path = str((payload or {}).get("installer_path", "") or "")
+    dry_run = bool((payload or {}).get("dry_run", True))
+    if not installer_path:
+        raise HTTPException(400, "Build an installer first.")
+
+    def work(job):
+        return publish.publish_release(job, version, notes, installer_path,
+                                       dry_run=dry_run)
+
+    label = f"Preview publish v{version}" if dry_run else f"Publish v{version}"
+    job = manager.submit("publish_release", label, work)
+    return JSONResponse({"job_id": job.id})
+
+
+# ---------------------------------------------------------- scheduled jobs ---
+
+@app.get("/api/schedule")
+async def api_schedule_list() -> JSONResponse:
+    return JSONResponse({"sources": scheduler_mod.list_sources(),
+                         "kinds": sorted(scheduler_mod.KINDS)})
+
+
+@app.post("/api/schedule")
+async def api_schedule_add(payload: dict) -> JSONResponse:
+    try:
+        source = scheduler_mod.add_source(
+            kind=str((payload or {}).get("kind", "watch_folder")),
+            path=str((payload or {}).get("path", "")),
+            interval_s=int((payload or {}).get("interval_s", 900)),
+            label=str((payload or {}).get("label", "")),
+        )
+    except scheduler_mod.ScheduleError as exc:
+        raise HTTPException(400, str(exc))
+    return JSONResponse(source)
+
+
+@app.post("/api/schedule/{source_id}")
+async def api_schedule_update(source_id: str, payload: dict) -> JSONResponse:
+    try:
+        source = scheduler_mod.update_source(source_id, **(payload or {}))
+    except scheduler_mod.ScheduleError as exc:
+        raise HTTPException(404, str(exc))
+    return JSONResponse(source)
+
+
+@app.post("/api/schedule/{source_id}/delete")
+async def api_schedule_delete(source_id: str) -> JSONResponse:
+    try:
+        scheduler_mod.remove_source(source_id)
+    except scheduler_mod.ScheduleError as exc:
+        raise HTTPException(404, str(exc))
+    return JSONResponse({"ok": True})
+
+
+@app.post("/api/schedule/{source_id}/check")
+async def api_schedule_check(source_id: str) -> JSONResponse:
+    try:
+        source = await asyncio.get_running_loop().run_in_executor(
+            None, scheduler_mod.check_now, source_id, _on_scheduled_found
+        )
+    except scheduler_mod.ScheduleError as exc:
+        raise HTTPException(404, str(exc))
+    return JSONResponse(source)
+
+
+# ------------------------------------------------------------- Google Drive ---
+
+@app.get("/api/drive/status")
+async def api_drive_status() -> JSONResponse:
+    return JSONResponse(drive_mod.describe())
+
+
+@app.post("/api/drive/connect")
+async def api_drive_connect() -> JSONResponse:
+    def work(job):
+        return drive_mod.connect(
+            progress=lambda m: job.report(0.5, m),
+            should_cancel=lambda: job.cancelled,
+        )
+
+    job = manager.submit("drive_connect", "Connect Google Drive", work)
+    return JSONResponse({"job_id": job.id})
+
+
+@app.post("/api/drive/disconnect")
+async def api_drive_disconnect() -> JSONResponse:
+    drive_mod.disconnect()
+    return JSONResponse(drive_mod.describe())
+
 
 @app.post("/api/setup/model")
 async def api_setup_model(payload: dict | None = None) -> JSONResponse:
@@ -650,23 +911,27 @@ async def api_overlays_suggest(project_id: str, payload: dict | None = None) -> 
 
 @app.get("/api/brand")
 async def api_brand_get() -> JSONResponse:
+    _require_parent()
     return JSONResponse(brand.describe())
 
 
 @app.post("/api/brand")
 async def api_brand(payload: dict) -> JSONResponse:
+    _require_parent()
     brand.save(payload or {})
     return JSONResponse(brand.describe())
 
 
 @app.post("/api/brand/reset")
 async def api_brand_reset() -> JSONResponse:
+    _require_parent()
     brand.reset()
     return JSONResponse(brand.describe())
 
 
 @app.get("/api/brand/sample.png")
 async def api_brand_sample(w: int = 760):
+    _require_parent()
     """A card and a tag in the current colours, drawn by the real code.
 
     The point of the Brand screen is to see what a colour does to the thing it
@@ -718,6 +983,7 @@ async def api_brand_asset(name: str):
 
 @app.post("/api/brand/asset/{name}")
 async def api_brand_asset_upload(name: str, file: UploadFile = File(...)) -> JSONResponse:
+    _require_parent()
     try:
         info = brand.save_asset(name, await file.read())
     except brand.BrandError as exc:
@@ -727,12 +993,14 @@ async def api_brand_asset_upload(name: str, file: UploadFile = File(...)) -> JSO
 
 @app.delete("/api/brand/asset/{name}")
 async def api_brand_asset_delete(name: str) -> JSONResponse:
+    _require_parent()
     brand.remove_asset(name)
     return JSONResponse(brand.describe())
 
 
 @app.post("/api/brand/font/{slot}")
 async def api_brand_font(slot: str, file: UploadFile = File(...)) -> JSONResponse:
+    _require_parent()
     try:
         info = brand.save_font(slot, await file.read(), file.filename or "")
     except brand.BrandError as exc:
@@ -742,6 +1010,7 @@ async def api_brand_font(slot: str, file: UploadFile = File(...)) -> JSONRespons
 
 @app.delete("/api/brand/font/{slot}")
 async def api_brand_font_delete(slot: str) -> JSONResponse:
+    _require_parent()
     brand.remove_font(slot)
     return JSONResponse(brand.describe())
 
@@ -1127,6 +1396,32 @@ async def api_reveal(payload: dict) -> JSONResponse:
 
 # ------------------------------------------------------------------ launcher --
 
+def _port_busy(host: str, port: int) -> bool:
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex((host if host not in ("0.0.0.0", "") else "127.0.0.1", port)) == 0
+
+
+def _hold_window(message: str = "") -> None:
+    """Keeps a double-clicked exe's console open until you dismiss it.
+
+    `run.bat` already does this with its own `pause` for a dev run, so this
+    only fires for a frozen build launched by the installer's shortcut --
+    without it, that console would flash the reason the app stopped and close
+    before anyone could read it.
+    """
+    if not FROZEN:
+        return
+    if message:
+        print(message)
+    print()
+    try:
+        input("   Press Enter to close this window...")
+    except (EOFError, KeyboardInterrupt):
+        pass
+
+
 def main() -> None:
     import uvicorn
 
@@ -1142,7 +1437,17 @@ def main() -> None:
     settings = state.settings
     url = f"http://{settings.host}:{settings.port}/"
 
+    if _port_busy(settings.host, settings.port):
+        _hold_window(
+            f"   ERROR: port {settings.port} is already in use -- Softcut is\n"
+            f"   probably already running. Try your browser at {url}\n"
+            f"   If that is a different program, change \"port\" in:\n"
+            f"   {DATA_ROOT / 'settings.json'}"
+        )
+        sys.exit(1)
+
     hw = state.hardware
+    print(f"   Softcut {APP_VERSION}")
     print(f"   Ready at   {url}")
     print(f"   Machine    {hw.summary}")
     print(f"   Data       {DATA_ROOT}")
@@ -1157,10 +1462,16 @@ def main() -> None:
         print("   Opening your browser...")
         print()
 
-    uvicorn.run(
-        app, host=settings.host, port=settings.port,
-        log_level="warning", access_log=False,
-    )
+    try:
+        uvicorn.run(
+            app, host=settings.host, port=settings.port,
+            log_level="warning", access_log=False,
+        )
+    except Exception as exc:
+        _hold_window(f"   ERROR: Softcut stopped unexpectedly: {exc}")
+        raise
+    else:
+        _hold_window("   Softcut has stopped. You can close this window.")
 
 
 if __name__ == "__main__":

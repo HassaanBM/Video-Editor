@@ -15,16 +15,41 @@
   </div>
   <nav class="tabs" id="nav">
     <button data-screen="library" class="on">Library</button>
-    <button data-screen="review" disabled>Review</button>
-    <button data-screen="setup">Setup</button>
-    <button data-screen="brand">Brand</button>
-    <button onclick="location.href='/components'" title="Every UI component on one page">Design</button>
+    <button data-screen="review" disabled>Editor</button>
   </nav>
-  <div class="hw" id="hwBadge"></div>
-  <div class="segmented small theme" id="themePick" aria-label="Appearance">
-    <button data-pref="light" title="Always light">Light</button>
-    <button data-pref="dark" title="Always dark">Dark</button>
-    <button data-pref="system" title="Follow this computer's setting">System</button>
+  <div class="topright">
+    <div class="iconwrap">
+      <button class="iconbtn" id="navBell" title="Notifications" aria-label="Notifications">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+          <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+        </svg>
+        <span class="iconbadge" id="bellBadge" hidden>0</span>
+      </button>
+      <div class="dropcard" id="bellDrop" hidden>
+        <div class="dropcard-head">Notifications</div>
+        <div class="dropcard-list" id="bellList">
+          <p class="hint" id="bellEmpty">Nothing yet — finished jobs and things
+            worth a look will show up here.</p>
+        </div>
+      </div>
+    </div>
+    <button class="iconbtn" id="navSettings" title="Settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65
+                 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0
+                 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65
+                 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0
+                 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65
+                 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0
+                 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65
+                 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65
+                 1.65 0 0 0-1.51 1z"/>
+      </svg>
+    </button>
   </div>
 </header>
 
@@ -415,191 +440,395 @@
 </section>
 
 <!-- ─────────────────────────────────────────────────── Brand ───────────── -->
-<section id="screen-brand" class="screen">
-
-  <div class="card">
-    <div class="cardhead">
-      <h3>How it looks</h3>
-      <span class="muted small" id="brandFolder"></span>
-      <span class="bulk">
-        <button class="ghost small" id="brandReset">Back to the defaults</button>
-      </span>
-    </div>
-    <p class="hint">
-      These colours are not decoration. They are what the overlays are drawn
-      in, so the picture below is the real thing, rendered by the same code
-      that renders the video.
-    </p>
-
-    <div class="brandgrid">
-      <div>
-        <div class="field">
-          <label for="brName">Show name</label>
-          <input id="brName" type="text" placeholder="e.g. Ask Rizwan">
-          <p class="hint">Goes on the question cards and the lower third, and
-            becomes the name of this app in the tab.</p>
-        </div>
-        <div class="field">
-          <label for="brTagline">Tagline</label>
-          <input id="brTagline" type="text"
-                 placeholder="e.g. Your gas station questions, answered">
-        </div>
-        <div class="swatchgrid" id="brColours"></div>
-        <div class="field">
-          <label>How solid the panels are over video
-            <output id="brAlphaOut">90%</output></label>
-          <input type="range" id="brAlpha" min="40" max="100" step="2" value="90">
-        </div>
-      </div>
-
-      <div class="brandpreview">
-        <label>What that looks like</label>
-        <img id="brSample" alt="A question card and a tag in your colours">
-      </div>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="cardhead"><h3>Pictures</h3></div>
-    <p class="hint">
-      Nothing here is required — the tab icon and the link preview are drawn
-      from your colours until you put something better in. Images are converted
-      to PNG and kept in the folder above, not anywhere else.
-    </p>
-    <div class="assetgrid" id="brAssets"></div>
-  </div>
-
-  <div class="card">
-    <div class="cardhead"><h3>Fonts</h3>
-      <span class="muted small" id="brFontNote"></span></div>
-    <p class="hint">
-      Headings and body are separate so a bold headline still contrasts with
-      the line under it. Give it one and it is used for both. TrueType or
-      OpenType, up to 4 MB.
-    </p>
-    <div class="assetgrid" id="brFonts"></div>
-  </div>
-</section>
-
-<!-- ─────────────────────────────────────────────────── Setup ───────────── -->
+<!-- ───────────────────────────────────────────────── Settings ───────────── -->
 <section id="screen-setup" class="screen">
-  <div class="card">
-    <div class="cardhead"><h3>Health</h3>
-      <button class="ghost small" id="refreshHealth">Re-check</button></div>
-    <div id="healthList" class="health"></div>
-  </div>
+<div class="settingslayout">
+  <nav class="settingsnav" id="settingsNav">
+    <button data-sec="about" class="on">About</button>
+    <button data-sec="version">Version &amp; Publish</button>
+    <button data-sec="health">Health</button>
+    <button data-sec="model">Speech model</button>
+    <button data-sec="ai">AI assistance</button>
+    <button data-sec="clips">Clip finding</button>
+    <button data-sec="schedule">Scheduled jobs</button>
+    <button data-sec="storage">Storage</button>
+    <button data-sec="jobs">Recent jobs</button>
+    <button data-sec="appearance">Appearance</button>
+    <button data-sec="shortcut">Desktop shortcut</button>
+    <button data-sec="brand" id="navBrand" class="parent-only">Brand</button>
+    <button data-sec="design" id="navDesign" class="parent-only">Design</button>
+  </nav>
 
-  <div class="card">
-    <div class="cardhead"><h3>Speech model</h3></div>
-    <div id="modelList" class="health"></div>
-  </div>
+  <div class="settingspanels" id="settingsPanels">
 
-  <div class="card">
-    <div class="cardhead"><h3>AI assistance <span class="badge">optional</span></h3></div>
-    <p class="hint">
-      Softcut works fully without this. A model only makes two things sharper:
-      picking which minutes are worth posting, and double-checking cuts before
-      you approve them. If you add a key, the <strong>transcript text</strong>
-      is sent to that provider — never your audio or video, never your files.
-      Ollama keeps even the text on this machine.
-    </p>
-
-    <div class="field">
-      <label>Provider</label>
-      <div class="segmented small" id="aiProviders"></div>
-      <p class="hint" id="aiHelp"></p>
-    </div>
-
-    <div id="aiKeyWrap" class="field" hidden>
-      <label id="aiKeyLabel">API key</label>
-      <ol class="steps" id="aiSteps"></ol>
-      <div class="row">
-        <input id="aiKey" type="password" placeholder="Paste your key here" autocomplete="off">
-        <button id="aiKeySave">Save key</button>
-      </div>
-      <p class="hint">Stored on this PC only, in its own file, never written to
-        logs and never sent anywhere except the provider you picked.</p>
-    </div>
-
-    <div id="aiOllamaWrap" class="field" hidden>
-      <label for="ollamaUrl">Ollama address</label>
-      <div class="row">
-        <input id="ollamaUrl" type="text" placeholder="http://127.0.0.1:11434">
-        <button id="ollamaSave">Save</button>
+    <div class="settingspanel on" data-panel="about">
+      <div class="card">
+        <div class="cardhead"><h3>About</h3></div>
+        <p class="hint">
+          Softcut cleans up messy speech in talking-head video, entirely on
+          this machine. Nothing leaves it unless you add an AI key yourself —
+          and even then, only transcript text is sent, never your video.
+        </p>
+        <div class="field">
+          <label>This machine</label>
+          <p class="hint" id="aboutMachine"></p>
+        </div>
+        <div class="field">
+          <label>Data folder</label>
+          <p class="hint" id="aboutDataDir"></p>
+        </div>
       </div>
     </div>
 
-    <div class="field" id="aiModelWrap" hidden>
-      <label for="aiModel">Model</label>
-      <div class="row">
-        <select id="aiModel"></select>
-        <button class="primary" id="aiTest">Test connection</button>
-      </div>
-      <p class="hint" id="aiStatus"></p>
-    </div>
-  </div>
+    <div class="settingspanel" data-panel="version">
+      <div class="card">
+        <div class="cardhead"><h3>Version &amp; Publish</h3>
+          <span class="muted small" id="aboutVersion"></span>
+          <span class="bulk">
+            <button class="ghost small" id="checkUpdate">Check for updates</button>
+          </span>
+        </div>
+        <div id="updateNote" class="updatenote" hidden></div>
+        <p class="hint">
+          Updates are never installed automatically — this only checks
+          <a href="https://github.com/HassaanBM/Video-Editor/releases" target="_blank"
+             rel="noopener">the GitHub releases page</a> and tells you if a newer
+          one exists. With no internet, this is skipped and Softcut keeps running
+          on the version it already has.
+        </p>
+        <div class="field">
+          <label class="check"><input type="checkbox" id="autoUpdateToggle" checked>
+            Check for updates automatically</label>
+          <p class="hint">On by default. Turning this off only stops the quiet
+            check at launch — the button above still works whenever you want it.</p>
+        </div>
+        <div class="field parent-only" id="publishWrap">
+          <label>Build &amp; publish a release</label>
+          <p class="hint" id="publishGitNote"></p>
 
-  <div class="card">
-    <div class="cardhead"><h3>Clip finding</h3></div>
-    <div class="field">
-      <label>How many clips to suggest <output id="clipCountOut">4</output></label>
-      <input type="range" id="clipCount" min="1" max="8" step="1" value="4">
-    </div>
-    <div class="field">
-      <label>Clip length, seconds — <output id="clipLenOut">30–180</output></label>
-      <div class="row">
-        <input type="range" id="clipMin" min="10" max="120" step="5" value="30">
-        <input type="range" id="clipMax" min="30" max="600" step="10" value="180">
-      </div>
-    </div>
-  </div>
+          <div id="publishTokenWrap" class="field" hidden>
+            <label id="publishTokenLabel">GitHub token</label>
+            <div class="row">
+              <input id="publishToken" type="password" placeholder="Paste a token with 'repo' access" autocomplete="off">
+              <button id="publishTokenSave">Save</button>
+            </div>
+            <p class="hint">Stored on this PC only, the same as an AI key. Needs a
+              fine-grained or classic token with permission to create releases
+              on this repository.</p>
+          </div>
 
-  <div class="card">
-    <div class="cardhead"><h3>Storage</h3></div>
-    <div class="field">
-      <label for="outputDir">Where finished videos go</label>
-      <div class="row">
-        <input id="outputDir" type="text">
-        <button id="saveOutput">Save</button>
-      </div>
-    </div>
-    <div class="field">
-      <label class="check"><input type="checkbox" id="writeTimeline" checked>
-        Also write an editable timeline (FCPXML, EDL, cut list) beside each render</label>
-      <p class="hint">FCPXML opens in DaVinci Resolve and Premiere Pro with your
-        cuts intact as real edit points against the original file, so you can
-        still move them. CapCut has no project import — it takes the mp4 and the
-        .srt.</p>
-    </div>
-    <div class="field">
-      <label for="logSyncDir">Keep a copy of the job log here</label>
-      <div class="row">
-        <input id="logSyncDir" type="text" placeholder="e.g. C:\Users\you\OneDrive\Softcut">
-        <button id="saveLogSync">Save</button>
-      </div>
-      <p class="hint">Point this at a folder OneDrive, Google Drive or Dropbox
-        already syncs and the log appears in Sheets or Excel after every render —
-        no account to connect, nothing to break when you are offline.</p>
-    </div>
-    <div class="field">
-      <label for="retention">Clear the working cache</label>
-      <select id="retention">
-        <option value="daily">Daily</option>
-        <option value="3days">Every 3 days</option>
-        <option value="weekly">Weekly</option>
-        <option value="monthly">Monthly</option>
-        <option value="never">Never</option>
-      </select>
-      <p class="hint" id="cacheInfo"></p>
-      <button id="clearCache">Clear now</button>
-    </div>
-  </div>
+          <div class="row">
+            <div class="field" style="flex:1">
+              <label for="publishVersion">Version</label>
+              <input id="publishVersion" type="text" placeholder="1.2.3">
+            </div>
+          </div>
+          <div class="field">
+            <label for="publishNotes">Release notes</label>
+            <textarea id="publishNotes" rows="3"
+              placeholder="What changed in this version? Shown to anyone whose app finds this update."></textarea>
+          </div>
 
-  <div class="card">
-    <div class="cardhead"><h3>Recent jobs</h3>
-      <button class="ghost small" id="exportCsv">Export CSV</button></div>
-    <div id="logList" class="loglist"></div>
+          <div class="row">
+            <button class="primary" id="publishBuild">Build installer</button>
+            <span class="muted small" id="publishInstallerNote"></span>
+          </div>
+
+          <div class="row" style="margin-top:var(--s-2)">
+            <button id="publishPreview">Preview publish</button>
+            <button class="primary" id="publishGo" hidden>Publish for real</button>
+          </div>
+          <p class="hint">"Preview" checks everything — the tag, the token, the
+            installer — and reports exactly what would happen, without tagging,
+            pushing, or creating anything. Nothing goes public until you run a
+            real publish.</p>
+          <div id="publishResult" class="updatenote" hidden></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="settingspanel" data-panel="health">
+      <div class="card">
+        <div class="cardhead"><h3>Health</h3>
+          <button class="ghost small" id="refreshHealth">Re-check</button></div>
+        <div id="healthList" class="health"></div>
+      </div>
+    </div>
+
+    <div class="settingspanel" data-panel="model">
+      <div class="card">
+        <div class="cardhead"><h3>Speech model</h3></div>
+        <div id="modelList" class="health"></div>
+      </div>
+    </div>
+
+    <div class="settingspanel" data-panel="ai">
+      <div class="card">
+        <div class="cardhead"><h3>AI assistance <span class="badge">optional</span></h3></div>
+        <p class="hint">
+          Softcut works fully without this. A model only makes two things sharper:
+          picking which minutes are worth posting, and double-checking cuts before
+          you approve them. If you add a key, the <strong>transcript text</strong>
+          is sent to that provider — never your audio or video, never your files.
+          Ollama keeps even the text on this machine.
+        </p>
+
+        <div class="field">
+          <label>Provider</label>
+          <div class="segmented small" id="aiProviders"></div>
+          <p class="hint" id="aiHelp"></p>
+        </div>
+
+        <div id="aiKeyWrap" class="field" hidden>
+          <label id="aiKeyLabel">API key</label>
+          <ol class="steps" id="aiSteps"></ol>
+          <div class="row">
+            <input id="aiKey" type="password" placeholder="Paste your key here" autocomplete="off">
+            <button id="aiKeySave">Save key</button>
+          </div>
+          <p class="hint">Stored on this PC only, in its own file, never written to
+            logs and never sent anywhere except the provider you picked.</p>
+        </div>
+
+        <div id="aiOllamaWrap" class="field" hidden>
+          <label for="ollamaUrl">Ollama address</label>
+          <div class="row">
+            <input id="ollamaUrl" type="text" placeholder="http://127.0.0.1:11434">
+            <button id="ollamaSave">Save</button>
+          </div>
+        </div>
+
+        <div class="field" id="aiModelWrap" hidden>
+          <label for="aiModel">Model</label>
+          <div class="row">
+            <select id="aiModel"></select>
+            <button class="primary" id="aiTest">Test connection</button>
+          </div>
+          <p class="hint" id="aiStatus"></p>
+        </div>
+      </div>
+    </div>
+
+    <div class="settingspanel" data-panel="clips">
+      <div class="card">
+        <div class="cardhead"><h3>Clip finding</h3></div>
+        <div class="field">
+          <label>How many clips to suggest <output id="clipCountOut">4</output></label>
+          <input type="range" id="clipCount" min="1" max="8" step="1" value="4">
+        </div>
+        <div class="field">
+          <label>Clip length, seconds — <output id="clipLenOut">30–180</output></label>
+          <div class="row">
+            <input type="range" id="clipMin" min="10" max="120" step="5" value="30">
+            <input type="range" id="clipMax" min="30" max="600" step="10" value="180">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="settingspanel" data-panel="schedule">
+      <div class="card">
+        <div class="cardhead"><h3>Scheduled jobs</h3></div>
+        <p class="hint">
+          Watch a folder on this PC, a YouTube/TikTok/etc. channel or
+          playlist link, or a Google Drive folder, for new video. Anything
+          found gets analyzed automatically and lands in Library for you to
+          review, same as adding it by hand. Nothing is ever rendered
+          without you.
+        </p>
+
+        <div class="field" style="border-top:1px solid var(--line);padding-top:var(--s-3)">
+          <label>Google Drive</label>
+          <p class="hint" id="driveStatus"></p>
+          <div class="row">
+            <button id="driveConnect">Connect Google Drive</button>
+            <button class="ghost small" id="driveDisconnect" hidden>Disconnect</button>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="segmented small" id="schedKind">
+            <button class="on" data-kind="watch_folder">Watch folder</button>
+            <button data-kind="channel_link">Channel / playlist link</button>
+            <button data-kind="drive_folder">Google Drive folder</button>
+          </div>
+        </div>
+        <div class="row">
+          <input id="schedPath" type="text" placeholder="Folder to watch, e.g. C:\Recordings">
+        </div>
+        <p class="hint" id="schedKindNote">
+          A new channel or playlist starts by taking attendance of what's
+          already there — only uploads that show up afterward count as new.
+        </p>
+        <div class="row">
+          <input id="schedLabel" type="text" placeholder="Name (optional)">
+          <select id="schedInterval">
+            <option value="300">Every 5 minutes</option>
+            <option value="900" selected>Every 15 minutes</option>
+            <option value="1800">Every 30 minutes</option>
+            <option value="3600">Every hour</option>
+            <option value="21600">Every 6 hours</option>
+          </select>
+          <button class="primary" id="schedAdd">Add</button>
+        </div>
+
+        <div id="schedList" class="health" style="margin-top:var(--s-3)"></div>
+      </div>
+    </div>
+
+    <div class="settingspanel" data-panel="storage">
+      <div class="card">
+        <div class="cardhead"><h3>Storage</h3></div>
+        <div class="field">
+          <label for="outputDir">Where finished videos go</label>
+          <div class="row">
+            <input id="outputDir" type="text">
+            <button id="saveOutput">Save</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="check"><input type="checkbox" id="writeTimeline" checked>
+            Also write an editable timeline (FCPXML, EDL, cut list) beside each render</label>
+          <p class="hint">FCPXML opens in DaVinci Resolve and Premiere Pro with your
+            cuts intact as real edit points against the original file, so you can
+            still move them. CapCut has no project import — it takes the mp4 and the
+            .srt.</p>
+        </div>
+        <div class="field">
+          <label for="logSyncDir">Keep a copy of the job log here</label>
+          <div class="row">
+            <input id="logSyncDir" type="text" placeholder="e.g. C:\Users\you\OneDrive\Softcut">
+            <button id="saveLogSync">Save</button>
+          </div>
+          <p class="hint">Point this at a folder OneDrive, Google Drive or Dropbox
+            already syncs and the log appears in Sheets or Excel after every render —
+            no account to connect, nothing to break when you are offline.</p>
+        </div>
+        <div class="field">
+          <label for="retention">Clear the working cache</label>
+          <select id="retention">
+            <option value="daily">Daily</option>
+            <option value="3days">Every 3 days</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+            <option value="never">Never</option>
+          </select>
+          <p class="hint" id="cacheInfo"></p>
+          <button id="clearCache">Clear now</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="settingspanel" data-panel="jobs">
+      <div class="card">
+        <div class="cardhead"><h3>Recent jobs</h3>
+          <button class="ghost small" id="exportCsv">Export CSV</button></div>
+        <div id="logList" class="loglist"></div>
+      </div>
+    </div>
+
+    <div class="settingspanel" data-panel="appearance">
+      <div class="card">
+        <div class="cardhead"><h3>Appearance</h3></div>
+        <div class="field">
+          <label>Theme</label>
+          <div class="segmented small theme" id="themePick" aria-label="Appearance">
+            <button data-pref="light" title="Always light">Light</button>
+            <button data-pref="dark" title="Always dark">Dark</button>
+            <button data-pref="system" title="Follow this computer's setting">System</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="settingspanel" data-panel="shortcut">
+      <div class="card">
+        <div class="cardhead"><h3>Desktop shortcut</h3></div>
+        <p class="hint" id="shortcutNote"></p>
+        <button id="makeShortcut">Create desktop shortcut</button>
+      </div>
+    </div>
+
+    <div class="settingspanel parent-only" data-panel="brand">
+      <div class="card">
+        <div class="cardhead">
+          <h3>How it looks</h3>
+          <span class="muted small" id="brandFolder"></span>
+          <span class="bulk">
+            <button class="ghost small" id="brandReset">Back to the defaults</button>
+          </span>
+        </div>
+        <p class="hint">
+          These colours are not decoration. They are what the overlays are drawn
+          in, so the picture below is the real thing, rendered by the same code
+          that renders the video.
+        </p>
+
+        <div class="brandgrid">
+          <div>
+            <div class="field">
+              <label for="brName">Show name</label>
+              <input id="brName" type="text" placeholder="e.g. Ask Rizwan">
+              <p class="hint">Goes on the question cards and the lower third, and
+                becomes the name of this app in the tab.</p>
+            </div>
+            <div class="field">
+              <label for="brTagline">Tagline</label>
+              <input id="brTagline" type="text"
+                     placeholder="e.g. Your gas station questions, answered">
+            </div>
+            <div class="swatchgrid" id="brColours"></div>
+            <div class="field">
+              <label>How solid the panels are over video
+                <output id="brAlphaOut">90%</output></label>
+              <input type="range" id="brAlpha" min="40" max="100" step="2" value="90">
+            </div>
+          </div>
+
+          <div class="brandpreview">
+            <label>What that looks like</label>
+            <img id="brSample" alt="A question card and a tag in your colours">
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="cardhead"><h3>Pictures</h3></div>
+        <p class="hint">
+          Nothing here is required — the tab icon and the link preview are drawn
+          from your colours until you put something better in. Images are converted
+          to PNG and kept in the folder above, not anywhere else.
+        </p>
+        <div class="assetgrid" id="brAssets"></div>
+      </div>
+
+      <div class="card">
+        <div class="cardhead"><h3>Fonts</h3>
+          <span class="muted small" id="brFontNote"></span></div>
+        <p class="hint">
+          Headings and body are separate so a bold headline still contrasts with
+          the line under it. Give it one and it is used for both. TrueType or
+          OpenType, up to 4 MB.
+        </p>
+        <div class="assetgrid" id="brFonts"></div>
+      </div>
+    </div>
+
+    <div class="settingspanel parent-only" data-panel="design">
+      <div class="card">
+        <div class="cardhead"><h3>Design</h3></div>
+        <p class="hint">
+          Every component this app uses, in isolation on one page — type scale,
+          colours, buttons, cards, the player, overlays, brand swatches. Useful
+          for reviewing a change to the look without hunting through the app
+          for every place it shows up.
+        </p>
+        <button onclick="location.href='/components'">Open the Design page</button>
+      </div>
+    </div>
+
   </div>
+</div>
 </section>
 
 </main>

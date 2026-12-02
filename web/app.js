@@ -23,6 +23,8 @@ const S = {
   kfSel: null,         // which crop keyframe the nudge slider is editing
   overlays: [],        // what goes on screen
   ovOpen: '',          // the overlay whose editor is expanded
+  notifications: [],   // the bell's feed, newest first
+  unread: 0,
 };
 
 const KIND_LABEL = {
@@ -170,17 +172,166 @@ function showScreen(name) {
   $$('#nav button').forEach(b => b.classList.toggle('on', b.dataset.screen === name));
   $('.actionbar').style.display = name === 'review' ? 'flex' : 'none';
   syncActionBarSpace();
-  if (name === 'setup') renderSetup();
-  if (name === 'brand') loadBrand();
+  // Brand is a panel inside Settings now, not a screen of its own, so both
+  // render together whenever Settings opens — which of its panels is
+  // visible is a separate, purely client-side toggle (see showSettingsSection).
+  if (name === 'setup') { renderSetup(); loadBrand(); }
 }
+
+/* ──────────────────────────────────────────────────── settings side-nav ─── */
+
+function showSettingsSection(sec) {
+  $$('#settingsNav button').forEach(b => b.classList.toggle('on', b.dataset.sec === sec));
+  $$('#settingsPanels .settingspanel').forEach(
+    el => el.classList.toggle('on', el.dataset.panel === sec));
+}
+
+$('#settingsNav').onclick = e => {
+  const btn = e.target.closest('button[data-sec]');
+  if (btn) showSettingsSection(btn.dataset.sec);
+};
+
+$('#navSettings').onclick = () => showScreen('setup');
+
+/* ───────────────────────────────────────────────────── notifications ─── */
+
+/* Every finished job — not just render and analyse, every kind now writes a
+ * row to the job log (see app/jobs.py) — becomes one of these. The bell is
+ * both an inbox (click it, the list is still there) and a toast (a new one
+ * pops it open on its own and fades back out), and clicking any entry jumps
+ * to Recent jobs and flashes the exact row that produced it, so "what just
+ * happened" always has somewhere concrete to point.
+ */
+
+const NOTIF_CAP = 30;
+const NOTIF_FADE_MS = 5000;
+let notifFadeTimer = 0;
+let pendingLogHighlight = '';
+
+function relTime(ms) {
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  if (s < 5) return 'just now';
+  if (s < 60) return `${Math.floor(s)}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+function renderBellBadge() {
+  const badge = $('#bellBadge');
+  badge.hidden = S.unread <= 0;
+  badge.textContent = S.unread > 9 ? '9+' : String(S.unread);
+}
+
+function renderNotifList() {
+  const list = $('#bellList');
+  list.innerHTML = '';
+  if (!S.notifications.length) {
+    list.innerHTML = '<p class="hint" id="bellEmpty">Nothing yet — finished '
+      + 'jobs and things worth a look will show up here.</p>';
+    return;
+  }
+  S.notifications.forEach(n => {
+    const row = document.createElement('div');
+    row.className = 'notifrow' + (n.kind === 'error' ? ' bad' : '');
+    row.innerHTML = '<div class="notiftitle"></div>'
+      + '<div class="notiftext muted small"></div>'
+      + '<div class="notiftime muted small"></div>';
+    $('.notiftitle', row).textContent = n.title;
+    $('.notiftext', row).textContent = n.text || '';
+    $('.notiftime', row).textContent = relTime(n.time);
+    row.onclick = () => {
+      $('#bellDrop').hidden = true;
+      goToLogEntry(n.jobId);
+    };
+    list.appendChild(row);
+  });
+}
+
+function pushNotification({ jobId, kind, title, text }) {
+  S.notifications.unshift({ jobId, kind, title, text, time: Date.now() });
+  S.notifications.length = Math.min(S.notifications.length, NOTIF_CAP);
+  S.unread += 1;
+  renderBellBadge();
+  renderNotifList();
+  // Pops the same dropdown the bell's own click opens, rather than a second
+  // element — one thing to keep in sync instead of two. It is not marked
+  // read by appearing; only looking at it on purpose (clicking the bell, or
+  // an entry) clears the badge.
+  $('#bellDrop').hidden = false;
+  armNotifFade();
+}
+
+function armNotifFade() {
+  clearTimeout(notifFadeTimer);
+  notifFadeTimer = setTimeout(() => { $('#bellDrop').hidden = true; }, NOTIF_FADE_MS);
+}
+
+function goToLogEntry(jobId) {
+  pendingLogHighlight = jobId;
+  showScreen('setup');
+  showSettingsSection('jobs');
+  // renderSetup() (inside showScreen) kicked off the /api/logs fetch; its
+  // own .then() calls flashLogRow once the rows actually exist. If they
+  // happen to exist already (a second click on the same notification), do
+  // it immediately rather than waiting on a fetch that isn't coming.
+  const existing = document.querySelector(`.logrow[data-job-id="${jobId}"]`);
+  if (existing) flashLogRow(jobId);
+}
+
+function flashLogRow(jobId) {
+  pendingLogHighlight = '';
+  const row = document.querySelector(`.logrow[data-job-id="${jobId}"]`);
+  if (!row) return;        // older than the 25 rows shown, or already pruned
+  row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  // A quick snap to the highlight colour, then a slow fade back to nothing —
+  // two different speeds, so it is impossible to miss arriving and never
+  // jarring about leaving. Done with inline styles rather than a CSS class
+  // because the two phases need two different transition durations in
+  // sequence, which a single class toggle cannot express.
+  row.style.transition = 'none';
+  row.style.backgroundColor = 'var(--accent-soft)';
+  requestAnimationFrame(() => {
+    row.style.transition = 'background-color 2.4s ease';
+    requestAnimationFrame(() => { row.style.backgroundColor = 'transparent'; });
+  });
+}
+
+$('#navBell').onclick = e => {
+  e.stopPropagation();
+  const open = $('#bellDrop').hidden;
+  $('#bellDrop').hidden = !open;
+  if (open) {
+    clearTimeout(notifFadeTimer);
+    S.unread = 0;
+    renderBellBadge();
+  }
+};
+document.addEventListener('click', e => {
+  if (!$('#bellDrop').hidden && !e.target.closest('.iconwrap')) {
+    $('#bellDrop').hidden = true;
+  }
+});
+$('#bellDrop').addEventListener('mouseenter', () => clearTimeout(notifFadeTimer));
+$('#bellDrop').addEventListener('mouseleave', armNotifFade);
 
 /* ─────────────────────────────────────────────────────────── bootstrap ─── */
 
 async function loadState() {
   S.state = await api('/api/state');
+  // Brand and Design are how the look gets decided, not how it is shown — a
+  // build someone else is running still displays whatever brand was shipped
+  // with it (favicon, logo, overlay colours all still come from the same
+  // place), it just never gets to change it. Hiding the buttons is the whole
+  // guard on this side; the server refuses the routes either way.
+  $$('.parent-only').forEach(el => el.hidden = !S.state.is_parent);
   const hw = S.state.hardware;
-  $('#hwBadge').textContent =
-    `${hw.threads} threads · ${hw.ram_gb} GB${hw.low_resource ? ' · low-resource mode' : ''}`;
+  // Moved off the top bar and into Settings → About: the redesigned header
+  // only carries the handful of things worth a click, and machine specs are
+  // read once, not something you need in view while you work.
+  $('#aboutMachine').textContent =
+    `${hw.threads} threads · ${hw.ram_gb} GB RAM${hw.low_resource ? ' · low-resource mode' : ''}`;
+  $('#aboutDataDir').textContent = S.state.data_root || '';
   // Set from the server so the picker's filter and what the backend accepts
   // can never drift apart.
   const accept = S.state.accept || {};
@@ -451,6 +602,8 @@ const JOB_LABEL = {
   questions: 'Question search', ai_review: 'AI review',
   ai_test: 'Connection test',
   setup_model: 'Model download', setup_ffmpeg: 'ffmpeg download',
+  publish_build: 'Build', publish_release: 'Publish',
+  drive_connect: 'Google Drive',
 };
 const jobLabel = job => JOB_LABEL[job.kind] || job.kind;
 
@@ -483,28 +636,66 @@ function handleJob(job) {
       },
     });
     toast(err, true);
+    pushNotification({ jobId: job.id, kind: 'error',
+      title: `${jobLabel(job)} failed`, text: err });
     loadState();
     return;
   }
 
   if (job.status === 'cancelled') { toast('Cancelled.'); return; }
 
+  // Every kind below writes one line of "what happened" that the toast
+  // already said out loud for the moment; the notification is that same
+  // line kept around in the bell for later, pointed at the log row that
+  // now exists for every job kind, not only render and analyse.
+  let note = '';
+
   if (job.kind === 'analyze' && job.result && job.result.project_id) {
-    toast(`Found ${job.result.proposals} things to look at.`);
-    loadState().then(() => openProject(job.result.project_id));
+    const scheduled = /\(scheduled:/.test(job.title || '');
+    note = `Found ${job.result.proposals} things to look at.`
+      + (scheduled ? ' Added to Library.' : '');
+    toast(note);
+    // A job you started yourself jumps straight to it; one the scheduler
+    // found on its own just lands quietly in Library — switching your
+    // screen out from under you for a video you did not ask about right
+    // now would be worse than making you click it.
+    if (scheduled) loadState();
+    else loadState().then(() => openProject(job.result.project_id));
   } else if (job.kind === 'suggest' && job.result) {
-    toast(`${job.result.clips} clips suggested (${job.result.scored_by}).`);
+    note = `${job.result.clips} clips suggested (${job.result.scored_by}).`;
+    toast(note);
     if (S.project) selectClipFirst(job.result.project_id);
   } else if (job.kind === 'questions' && job.result) {
-    toast(`${job.result.questions} questions found (${job.result.found_by}) — `
-      + 'cards and tags added. Edit any of them below.');
+    note = `${job.result.questions} questions found (${job.result.found_by}) — `
+      + 'cards and tags added.';
+    toast(`${note} Edit any of them below.`);
     if (S.project) selectClipFirst(job.result.project_id);
   } else if (job.kind === 'ai_review' && job.result) {
-    toast(job.result.note || 'AI review done.');
+    note = job.result.note || 'AI review done.';
+    toast(note);
     if (S.project) selectClipFirst(job.result.project_id);
   } else if (job.kind === 'ai_test') {
     const r = job.result || {};
     renderAiStatus(r);
+    note = '';          // seen immediately in the AI panel; not worth a bell entry
+  } else if (job.kind === 'drive_connect' && job.result) {
+    note = 'Connected to Google Drive.';
+    toast(note);
+    renderDrive();
+  } else if (job.kind === 'publish_build' && job.result) {
+    S.publishInstaller = job.result.installer_path;
+    note = `Built ${job.result.installer_path.split(/[\\/]/).pop()}.`;
+    toast(note);
+    renderPublish();
+  } else if (job.kind === 'publish_release' && job.result) {
+    const r = job.result;
+    note = r.dry_run
+      ? `Preview OK for ${r.tag} — nothing was actually published.`
+      : `Published ${r.tag}.`;
+    toast(note);
+    showPublishResult(r);
+    if (r.dry_run) $('#publishGo').hidden = false;
+    renderPublish();
   } else if (job.kind === 'render' && job.result && job.result.output) {
     const out = job.result.output;
     const files = job.result.outputs || [];
@@ -514,13 +705,19 @@ function handleJob(job) {
     const shapes = files.length > 1
       ? ` · ${files.map(f => `${f.label} ${f.frame[0]}×${f.frame[1]}`).join(', ')}`
       : '';
-    toast(`Rendered${shapes}`
-      + `${extras.length ? ` · also wrote ${extras.join(', ')}` : ''}`);
+    note = `Rendered${shapes}`
+      + `${extras.length ? ` · also wrote ${extras.join(', ')}` : ''}`;
+    toast(note);
     showOutputLink(out, 'Open output folder');
     loadState();
   } else {
-    toast('Done.');
+    note = job.message || 'Finished.';
+    toast(note);
     loadState();
+  }
+
+  if (note) {
+    pushNotification({ jobId: job.id, kind: 'ok', title: jobLabel(job), text: note });
   }
 }
 
@@ -3018,10 +3215,92 @@ $('#aiTest').onclick = async () => {
 
 /* ───────────────────────────────────────────────────────────── setup ─── */
 
+/* ──────────────────────────────────────────────────────── update ─── */
+
+/* Never installs or downloads anything itself. All it does is ask GitHub
+ * whether a newer release exists and show a link if so — the actual update
+ * is always a manual download, same as the very first install. */
+
+function renderUpdate(info) {
+  if (!info) return;
+  S.update = info;
+  $('#aboutVersion').textContent = `v${info.current}`;
+
+  const note = $('#updateNote');
+  if (info.available) {
+    note.hidden = false;
+    note.innerHTML = '<div class="updatenote-head"></div>'
+      + '<div class="updatenote-body" hidden></div>';
+    const head = $('.updatenote-head', note);
+    head.append(`Version ${info.latest} is out — you're on ${info.current}. `);
+    const a = document.createElement('a');
+    a.href = info.url; a.target = '_blank'; a.rel = 'noopener';
+    a.textContent = 'View it on GitHub';
+    head.appendChild(a);
+    // Whatever the person who published it actually wrote about what
+    // changed — straight from the release, not re-typed into the app.
+    if (info.notes && info.notes.trim()) {
+      const body = $('.updatenote-body', note);
+      body.hidden = false;
+      body.textContent = info.notes.trim();
+    }
+  } else {
+    note.hidden = true;
+  }
+
+  if (info.available) {
+    const firstLine = (info.notes || '').trim().split('\n')[0].slice(0, 140);
+    alertShow({
+      id: 'update-available',
+      kind: 'info',
+      title: `Softcut ${info.latest} is available`,
+      text: (firstLine ? `${firstLine} — ` : `You're running ${info.current}. `)
+          + 'Nothing installs automatically — open the release page and '
+          + 'download it yourself whenever you like.',
+      actionLabel: 'View release',
+      onAction: () => window.open(info.url, '_blank', 'noopener'),
+    });
+  }
+}
+
+$('#checkUpdate').onclick = async () => {
+  const btn = $('#checkUpdate');
+  btn.disabled = true;
+  btn.textContent = 'Checking…';
+  try {
+    const info = await api('/api/update/check', { method: 'POST' });
+    renderUpdate(info);
+    if (info.error) toast(`Could not check for updates: ${info.error}`, true);
+    else if (!info.available) toast(`You're on the latest version (${info.current}).`);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Check for updates';
+  }
+};
+
 function renderSetup() {
   if (!S.state) return;
+  renderUpdate(S.state.update && { ...S.state.update, current: S.state.version || S.state.update.current });
   renderAi();
+  if (S.state.is_parent) renderPublish();
+  renderSchedule();
+  renderDrive();
   const cs = S.state.settings || {};
+  $('#autoUpdateToggle').checked = cs.auto_update_enabled !== false;
+
+  const shortcutNote = $('#shortcutNote');
+  const shortcutBtn = $('#makeShortcut');
+  if (!S.state.frozen) {
+    shortcutNote.textContent = 'Only available in the installed app — running '
+      + 'from source, there is no single program file yet to point one at.';
+    shortcutBtn.disabled = true;
+  } else {
+    shortcutNote.textContent = 'Adds an icon to your Desktop that opens '
+      + 'Softcut directly.';
+    shortcutBtn.disabled = false;
+  }
   $('#clipCount').value = cs.clip_count ?? 4;
   $('#clipCountOut').value = cs.clip_count ?? 4;
   $('#clipMin').value = cs.clip_min_s ?? 30;
@@ -3080,6 +3359,8 @@ function renderSetup() {
   api('/api/logs').then(d => {
     (d.jobs || []).slice(0, 25).forEach(j => {
       const row = document.createElement('div');
+      row.className = 'logrow';
+      row.dataset.jobId = j.id;
       const bits = [
         j.kind, j.title || '', j.status,
         j.output_duration ? `${fmt(j.output_duration)} out` : '',
@@ -3090,6 +3371,9 @@ function renderSetup() {
       logs.appendChild(row);
     });
     if (!(d.jobs || []).length) logs.innerHTML = '<div class="muted">No jobs yet.</div>';
+    // A notification clicked just before this resolved is waiting for its
+    // row to exist before it can be scrolled to and flashed.
+    if (pendingLogHighlight) flashLogRow(pendingLogHighlight);
   }).catch(() => {});
 }
 
@@ -3160,6 +3444,269 @@ $('#exportCsv').onclick = async () => {
   } catch (e) { toast(e.message, true); }
 };
 
+$('#autoUpdateToggle').onchange = async e => {
+  try {
+    await api('/api/settings', { method: 'POST',
+      body: { auto_update_enabled: e.target.checked } });
+    if (S.state) S.state.settings.auto_update_enabled = e.target.checked;
+  } catch (err) {
+    e.target.checked = !e.target.checked;     // the setting did not actually change
+    toast(err.message, true);
+  }
+};
+
+$('#makeShortcut').onclick = async () => {
+  const btn = $('#makeShortcut');
+  btn.disabled = true;
+  try {
+    const r = await api('/api/desktop-shortcut', { method: 'POST' });
+    toast(`Added to your Desktop: ${r.path}`);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.disabled = !S.state.frozen;
+  }
+};
+
+/* ───────────────────────────────────────────────────── publish ─── */
+
+/* Parent-only. Building is local and harmless to re-run; publishing writes
+ * to the real repository and a public release, so the UI always defaults
+ * to "Preview publish" and only reveals "Publish for real" after a preview
+ * has actually run clean — same caution the backend's dry_run guard takes. */
+
+function showPublishResult(r) {
+  const box = $('#publishResult');
+  box.hidden = false;
+  const lines = [r.dry_run ? 'Preview only — nothing below actually happened:' : 'Done:'];
+  lines.push(`Tag: ${r.tag}`);
+  if (r.url) lines.push(`Release: ${r.url}`);
+  if (r.asset) lines.push(`Asset: ${r.asset}`);
+  box.textContent = lines.join('\n');
+  if (!r.dry_run && r.url) {
+    const a = document.createElement('a');
+    a.href = r.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = r.url;
+    box.append('\n');
+    box.appendChild(a);
+  }
+}
+
+async function renderPublish() {
+  let status;
+  try {
+    status = await api('/api/publish/status');
+  } catch (e) {
+    $('#publishGitNote').textContent = e.message;
+    return;
+  }
+  S.publishStatus = status;
+
+  const g = status.git;
+  $('#publishGitNote').textContent = !g.is_repo
+    ? 'This checkout is not a git repository — publishing needs one.'
+    : !g.owner_repo
+    ? 'No GitHub remote named "origin" was found.'
+    : `${g.owner_repo} on ${g.branch}`
+      + (g.dirty ? ` — ${g.dirty_files} file(s) with uncommitted changes` : ' — clean');
+
+  $('#publishTokenWrap').hidden = false;
+  $('#publishTokenLabel').textContent = status.has_token
+    ? 'GitHub token — saved ✓' : 'GitHub token';
+
+  if (!$('#publishVersion').value) {
+    $('#publishVersion').value = status.suggested_version;
+  }
+
+  const installerPath = S.publishInstaller || status.latest_installer;
+  $('#publishInstallerNote').textContent = installerPath
+    ? `Latest built: ${installerPath.split(/[\\/]/).pop()}`
+    : 'No installer built yet.';
+}
+
+$('#publishTokenSave').onclick = async () => {
+  const token = $('#publishToken').value.trim();
+  if (!token) return;
+  const btn = $('#publishTokenSave');
+  btn.disabled = true;
+  try {
+    const r = await api('/api/publish/token', { method: 'POST', body: { token } });
+    if (r.ok) {
+      toast(`Saved — authenticated as ${r.login}.`);
+      $('#publishToken').value = '';
+      renderPublish();
+    } else {
+      toast(r.error || 'That token did not work.', true);
+    }
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+$('#publishBuild').onclick = async () => {
+  try {
+    await api('/api/publish/build', { method: 'POST',
+      body: { version: $('#publishVersion').value.trim() } });
+  } catch (e) { toast(e.message, true); }
+};
+
+function doPublish(dryRun) {
+  return async () => {
+    const installerPath = S.publishInstaller || (S.publishStatus || {}).latest_installer;
+    if (!installerPath) { toast('Build an installer first.', true); return; }
+    try {
+      await api('/api/publish/release', { method: 'POST', body: {
+        version: $('#publishVersion').value.trim(),
+        notes: $('#publishNotes').value,
+        installer_path: installerPath,
+        dry_run: dryRun,
+      } });
+    } catch (e) { toast(e.message, true); }
+  };
+}
+$('#publishPreview').onclick = doPublish(true);
+$('#publishGo').onclick = async () => {
+  if (!confirm('This tags the current commit, pushes it, and creates a '
+    + 'public GitHub release with the installer attached. Continue?')) return;
+  await doPublish(false)();
+};
+
+/* ──────────────────────────────────────────────────── schedule ─── */
+
+/* Watch folders only for now. A found file goes through the exact same
+ * "analyze" job a manual add does — see _on_scheduled_found in app/main.py —
+ * so everything about reviewing it afterward is identical to adding it by
+ * hand; only how it got into Library differs. */
+
+function relTimeOrNever(ts) {
+  return ts ? relTime(ts * 1000) : 'never';
+}
+
+const SCHED_KIND_LABEL = {
+  watch_folder: 'Folder', channel_link: 'Channel/playlist', drive_folder: 'Drive folder',
+};
+const SCHED_KIND_PLACEHOLDER = {
+  watch_folder: 'Folder to watch, e.g. C:\\Recordings',
+  channel_link: 'Channel or playlist URL',
+  drive_folder: 'Drive folder link or ID',
+};
+let schedKind = 'watch_folder';
+
+$$('#schedKind button').forEach(b => {
+  b.onclick = () => {
+    schedKind = b.dataset.kind;
+    $$('#schedKind button').forEach(x => x.classList.toggle('on', x === b));
+    $('#schedPath').placeholder = SCHED_KIND_PLACEHOLDER[schedKind];
+    $('#schedKindNote').hidden = schedKind !== 'channel_link';
+  };
+});
+$('#schedKindNote').hidden = true;
+
+async function renderDrive() {
+  let d;
+  try {
+    d = await api('/api/drive/status');
+  } catch (e) {
+    return;
+  }
+  $('#driveStatus').textContent = d.connected ? 'Connected \u2713'
+    : d.has_client ? 'Not connected yet — sign in with your Google account.'
+    : "This build doesn't have Google Drive set up yet.";
+  $('#driveConnect').hidden = d.connected || !d.has_client;
+  $('#driveDisconnect').hidden = !d.connected;
+}
+
+$('#driveConnect').onclick = async () => {
+  try {
+    await api('/api/drive/connect', { method: 'POST' });
+    toast('Opening Google sign-in in your browser\u2026');
+  } catch (e) { toast(e.message, true); }
+};
+
+$('#driveDisconnect').onclick = async () => {
+  try {
+    await api('/api/drive/disconnect', { method: 'POST' });
+    toast('Disconnected.');
+    renderDrive();
+  } catch (e) { toast(e.message, true); }
+};
+
+async function renderSchedule() {
+  let data;
+  try {
+    data = await api('/api/schedule');
+  } catch (e) {
+    return;
+  }
+  const host = $('#schedList');
+  host.innerHTML = '';
+  if (!data.sources.length) {
+    host.innerHTML = '<div class="muted">No watched folders yet.</div>';
+    return;
+  }
+  data.sources.forEach(s => {
+    const row = document.createElement('div');
+    row.innerHTML = `
+      <span class="nm"></span><span class="dt"></span>
+      <label class="check"><input type="checkbox"> on</label>
+      <button class="small">Check now</button>
+      <button class="small danger">Remove</button>`;
+    $('.nm', row).textContent = s.label;
+    $('.dt', row).textContent = `${SCHED_KIND_LABEL[s.kind] || s.kind}: ${s.path}`
+      + ` · every ${Math.round(s.interval_s / 60)} min`
+      + ` · last checked ${relTimeOrNever(s.last_checked_at)}`
+      + (s.last_found ? ` · found ${s.last_found} last time` : '')
+      + (s.last_error ? ` · ${s.last_error}` : '');
+    const toggle = $('input[type=checkbox]', row);
+    toggle.checked = s.enabled;
+    toggle.onchange = async () => {
+      try {
+        await api(`/api/schedule/${s.id}`, { method: 'POST',
+          body: { enabled: toggle.checked } });
+      } catch (e) { toast(e.message, true); toggle.checked = !toggle.checked; }
+    };
+    const [checkBtn, delBtn] = $$('button', row);
+    checkBtn.onclick = async () => {
+      checkBtn.disabled = true;
+      checkBtn.textContent = 'Checking…';
+      try {
+        await api(`/api/schedule/${s.id}/check`, { method: 'POST' });
+        toast('Checked.');
+        renderSchedule();
+      } catch (e) { toast(e.message, true); }
+      finally { checkBtn.disabled = false; checkBtn.textContent = 'Check now'; }
+    };
+    delBtn.onclick = async () => {
+      try {
+        await api(`/api/schedule/${s.id}/delete`, { method: 'POST' });
+        renderSchedule();
+      } catch (e) { toast(e.message, true); }
+    };
+    host.appendChild(row);
+  });
+}
+
+$('#schedAdd').onclick = async () => {
+  const path = $('#schedPath').value.trim();
+  if (!path) {
+    toast(schedKind === 'watch_folder' ? 'Enter a folder path.' : 'Enter a URL.', true);
+    return;
+  }
+  try {
+    await api('/api/schedule', { method: 'POST', body: {
+      kind: schedKind,
+      path,
+      label: $('#schedLabel').value.trim(),
+      interval_s: Number($('#schedInterval').value),
+    } });
+    $('#schedPath').value = '';
+    $('#schedLabel').value = '';
+    toast('Watching.');
+    renderSchedule();
+  } catch (e) { toast(e.message, true); }
+};
+
 /* ───────────────────────────────────────────────────── walkthrough ─── */
 
 const WT = [
@@ -3168,7 +3715,7 @@ const WT = [
   ['Approve the cuts', 'Every suggestion is a card you can keep or cut. “Audition” plays just across the join so you hear the seam before committing.'],
   ['Preview costs nothing', 'The preview plays your original file and skips the cuts live. No rendering, no temp video, no waiting.'],
   ['Render once', 'When you’re happy, one ffmpeg pass does the whole edit: cuts, crossfades and loudness. Your original is never touched.'],
-  ['How should it look?', 'Softcut opens light. If you’d rather it followed whatever this computer is set to, or stayed dark all the time, pick that here — you can change it any time from the top right.', 'theme'],
+  ['How should it look?', 'Softcut opens light. If you’d rather it followed whatever this computer is set to, or stayed dark all the time, pick that here — you can change it any time from Settings → Appearance.', 'theme'],
 ];
 let wtStep = 0;
 

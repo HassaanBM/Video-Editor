@@ -14,7 +14,30 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 APP_NAME = "Softcut"
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+# True once PyInstaller has bundled this into a standalone exe. Checked in
+# exactly the two places that locate bundled, read-only files (the web UI and
+# the brand module's default fonts) -- everything the app writes still lives
+# under DATA_ROOT in AppData, frozen or not, so packaging never changes where
+# your projects, cache or settings are.
+FROZEN = bool(getattr(sys, "frozen", False))
+
+
+def _bundle_root() -> Path:
+    """Where this build's own read-only files live.
+
+    PyInstaller sets `sys._MEIPASS` to that location for both onefile (a temp
+    extraction directory) and onedir (the folder beside the exe) builds. A
+    normal `python -m app.main` run has no such attribute, so this falls back
+    to the source checkout, which is what every dev run and `run.bat` expect.
+    """
+    bundled = getattr(sys, "_MEIPASS", None)
+    if bundled:
+        return Path(bundled)
+    return Path(__file__).resolve().parent.parent
+
+
+PROJECT_ROOT = _bundle_root()
 WEB_DIR = PROJECT_ROOT / "web"
 
 
@@ -203,6 +226,13 @@ class Settings:
     # Drive, Dropbox) and the job log lands in your spreadsheet tool with no
     # OAuth, no tokens and nothing that breaks when you are offline.
     log_sync_dir: str = ""
+
+    # --- updates -----------------------------------------------------------
+    # Only ever gates the quiet background check at launch. It never gates a
+    # click on "Check for updates" — that is a direct request, not an "auto"
+    # one, and it never gates installing anything, because nothing here ever
+    # installs anything: see app/update.py.
+    auto_update_enabled: bool = True
 
     def save(self) -> None:
         ensure_dirs()
