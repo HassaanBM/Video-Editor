@@ -1,0 +1,805 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Softcut — Design</title>
+<link rel="stylesheet" href="/static/styles.css">
+<style>
+  /* Only the gallery's own scaffolding lives here. Every component below
+     is styled purely by styles.css, so what you see is what the app uses. */
+  .gal { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: var(--s-5); }
+  .galnav { position: sticky; top: 84px; align-self: start; font-size: var(--t-sm); }
+  .galnav a {
+    display: block; padding: 6px 10px; border-radius: 8px;
+    color: var(--muted); text-decoration: none;
+  }
+  .galnav a:hover { background: var(--hover-surface); color: var(--ink); }
+  .galnav a.on {
+    background: var(--accent-soft); color: var(--accent);
+    font-weight: var(--w-semi);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  /* Anchors land below the sticky header instead of under it. */
+  .spec { scroll-margin-top: 90px; }
+  .spec { border-top: 1px solid var(--line-soft); padding-top: var(--s-4); margin-top: var(--s-5); }
+  .spec:first-of-type { border-top: 0; margin-top: 0; }
+  .bench { display: flex; gap: var(--s-3); flex-wrap: wrap; align-items: center; }
+  .bench.col { flex-direction: column; align-items: stretch; }
+  .note { color: var(--muted); font-size: var(--t-sm); margin: 0 0 var(--s-3); max-width: 62ch; }
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--s-2); }
+  .sw { border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
+  .sw i { display: block; height: 46px; }
+  .sw b { display: block; padding: 7px 9px; font-size: var(--t-xs); font-weight: var(--w-semi); }
+  .sw code { display: block; padding: 0 9px 8px; font-size: var(--t-xs); color: var(--muted); }
+  .typerow { display: flex; align-items: baseline; gap: var(--s-3); padding: var(--s-2) 0; border-bottom: 1px dashed var(--line-soft); }
+  .typerow code { font-size: var(--t-xs); color: var(--muted); min-width: 170px; }
+  .spacerow { display: flex; align-items: center; gap: var(--s-3); padding: 5px 0; }
+  .spacerow i { display: block; height: 13px; background: var(--grad); border-radius: 3px; }
+  .spacerow code { font-size: var(--t-xs); color: var(--muted); min-width: 110px; }
+
+  /* Hover and focus shown statically, using the same tokens the real rules
+     use — so this page can prove the hover state reads as "live", not
+     "disabled", without you having to chase it with a mouse. */
+  .force-hover button:not(.primary):not(:disabled) {
+    background: var(--hover-surface); border-color: var(--hover-line); color: var(--ink);
+  }
+  .force-hover button.primary { filter: var(--primary-hover); }
+  .force-focus button { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .statebench { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--s-3); }
+  .statebench > div { text-align: center; }
+  .statebench label { display: block; font-size: var(--t-xs); color: var(--muted); margin-bottom: 7px; letter-spacing: .05em; text-transform: uppercase; }
+  /* minmax(0, 1fr), not 1fr: a grid track's automatic minimum is the width of
+     its widest child, so a single long line of sample type here would push the
+     whole page wider than the phone it is being read on. */
+  @media (max-width: 860px) {
+    .gal { grid-template-columns: minmax(0, 1fr); }
+    .galnav { display: none; }
+    .typerow { overflow-x: auto; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="dot"></span><strong>Softcut</strong></div>
+  <nav class="tabs">
+    <button onclick="location.href='/'">Back to the app</button>
+    <button class="on">Design</button>
+  </nav>
+  <div class="hw" id="hwBadge">every component, one page</div>
+  <div class="segmented small theme" id="themePick" aria-label="Appearance">
+    <button data-pref="light">Light</button>
+    <button data-pref="dark">Dark</button>
+    <button data-pref="system">System</button>
+  </div>
+</header>
+
+<main>
+  <h2>Design reference</h2>
+  <p class="note">
+    Everything the interface is built from, on one page, rendered by the same
+    <code>styles.css</code> the app uses. Change a token there and it changes
+    here and in the app together. Switch the theme at the top right to check
+    both.
+  </p>
+
+  <div class="gal">
+    <nav class="galnav">
+      <a href="#type">Type scale</a>
+      <a href="#colour">Colour</a>
+      <a href="#space">Spacing</a>
+      <a href="#buttons">Buttons &amp; states</a>
+      <a href="#inputs">Inputs</a>
+      <a href="#selectors">Segmented &amp; tabs</a>
+      <a href="#cards">Cards</a>
+      <a href="#stats">Stat tiles</a>
+      <a href="#clips">Clip cards</a>
+      <a href="#cuts">Cut cards</a>
+      <a href="#transcript">Transcript</a>
+      <a href="#player">Player</a>
+      <a href="#overlays">Overlays</a>
+      <a href="#brand">Brand</a>
+      <a href="#status">Status &amp; feedback</a>
+      <a href="#setup">Setup rows</a>
+    </nav>
+
+    <div>
+
+    <!-- ───────────────────────────────────────────── type ───────── -->
+    <section class="spec" id="type">
+      <h3>Type scale</h3>
+      <p class="note">
+        Steps are the golden ratio φ = 1.618, in half-steps of √φ = 1.272, so
+        the jumps stay usable in a dense interface and still land exactly on φ
+        and φ² higher up. Body line-height is φ; headings use √φ. Four levels
+        carry the hierarchy — page title, section title, body, supporting —
+        and nothing else gets a size.
+      </p>
+      <div class="card">
+        <div class="typerow"><code>--t-3xl · φ² · 41.9px</code><span style="font-size:var(--t-3xl);font-weight:600;letter-spacing:-.025em">Display</span></div>
+        <div class="typerow"><code>--t-2xl · φ√φ · 32.9px</code><span style="font-size:var(--t-2xl);font-weight:700">14:08</span></div>
+        <div class="typerow"><code>--t-xl · φ · 25.9px</code><span style="font-size:var(--t-xl);font-weight:600;letter-spacing:-.021em">Page title</span></div>
+        <div class="typerow"><code>--t-lg · √φ · 20.4px</code><span style="font-size:var(--t-lg);font-weight:600">Section title</span></div>
+        <div class="typerow"><code>--t-md · base · 16px</code><span style="font-size:var(--t-md)">Body text, set at a line-height of 1.618</span></div>
+        <div class="typerow"><code>--t-sm · √φ⁻¹ · 12.6px</code><span style="font-size:var(--t-sm);color:var(--muted)">Supporting text, hints and badges</span></div>
+        <div class="typerow" style="border:0"><code>--t-xs · φ⁻¹ · 9.9px</code><span style="font-size:var(--t-xs);color:var(--muted);text-transform:uppercase;letter-spacing:.12em">Micro label</span></div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────────────────────── colour ─────── -->
+    <section class="spec" id="colour">
+      <h3>Colour</h3>
+      <p class="note">Every value is a token. Nothing in the app hard-codes a colour.</p>
+      <div class="swatches" id="swatches"></div>
+    </section>
+
+    <!-- ───────────────────────────────────────────── spacing ────── -->
+    <section class="spec" id="space">
+      <h3>Spacing</h3>
+      <p class="note">The same series as the type scale (5, 8, 13, 21, 34, 55) so rhythm and type agree.</p>
+      <div class="card" id="spacing"></div>
+    </section>
+
+    <!-- ───────────────────────────────────────────── buttons ────── -->
+    <section class="spec" id="buttons">
+      <h3>Buttons and their states</h3>
+      <p class="note">
+        Hover moves the surface <em>towards</em> the text colour — darker in
+        light mode, lighter in dark mode — so a control gains contrast when you
+        point at it. The earlier version washed it out, which read as disabled.
+        The middle column below is the real hover styling, applied statically.
+      </p>
+
+      <div class="card">
+        <div class="statebench">
+          <div><label>Rest</label>
+            <div class="bench" style="justify-content:center"><button class="primary">Render</button></div></div>
+          <div><label>Hover</label>
+            <div class="bench force-hover" style="justify-content:center"><button class="primary">Render</button></div></div>
+          <div><label>Focus ring</label>
+            <div class="bench force-focus" style="justify-content:center"><button class="primary">Render</button></div></div>
+          <div><label>Disabled</label>
+            <div class="bench" style="justify-content:center"><button class="primary" disabled>Render</button></div></div>
+        </div>
+        <div class="statebench" style="margin-top:var(--s-4)">
+          <div><label>Rest</label>
+            <div class="bench" style="justify-content:center"><button>Timeline only</button></div></div>
+          <div><label>Hover</label>
+            <div class="bench force-hover" style="justify-content:center"><button>Timeline only</button></div></div>
+          <div><label>Focus ring</label>
+            <div class="bench force-focus" style="justify-content:center"><button>Timeline only</button></div></div>
+          <div><label>Disabled</label>
+            <div class="bench" style="justify-content:center"><button disabled>Timeline only</button></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="cardhead"><h3>Variants</h3></div>
+        <div class="bench">
+          <button class="primary">Primary</button>
+          <button>Default</button>
+          <button class="ghost">Ghost</button>
+          <button class="danger">Destructive</button>
+          <button class="small">Small</button>
+          <button class="small ghost">Small ghost</button>
+          <label class="filebtn" for="nofile">File picker</label>
+          <input id="nofile" type="file" hidden>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────────────────────── inputs ─────── -->
+    <section class="spec" id="inputs">
+      <h3>Inputs</h3>
+      <div class="card">
+        <div class="field">
+          <label for="d1">Text field</label>
+          <div class="row">
+            <input id="d1" type="text" placeholder="https://…">
+            <button class="primary">Add</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="d2">Select</label>
+          <select id="d2"><option>No music</option><option>bed-01.wav</option></select>
+        </div>
+        <div class="field">
+          <label>Range <output>-20 dB</output></label>
+          <input type="range" min="-40" max="0" value="-20">
+        </div>
+        <div class="field">
+          <label>Checkboxes</label>
+          <label class="check"><input type="checkbox" checked> Repeated phrases &amp; false starts</label>
+          <label class="check"><input type="checkbox" checked> Silence at the start and end</label>
+          <label class="check"><input type="checkbox"> Audible breaths</label>
+        </div>
+        <div class="sub">
+          <label>Nested control group <output>0.70s</output></label>
+          <input type="range" min="300" max="2000" value="700">
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────────────────────── selectors ──── -->
+    <section class="spec" id="selectors">
+      <h3>Segmented controls and tabs</h3>
+      <div class="card">
+        <div class="field">
+          <label>Segmented</label>
+          <div class="segmented" id="demoSeg">
+            <button>Light</button><button class="on">Balanced</button><button>Tight</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Segmented, small</label>
+          <div class="alsorow" style="margin-bottom:var(--s-3)">
+            <button class="alsochip">Original</button>
+            <button class="alsochip on">Wide 16:9</button>
+            <button class="alsochip on">Vertical 9:16</button>
+            <button class="alsochip" disabled title="Already the main shape">Portrait 4:5</button>
+          </div>
+          <div class="segmented small" id="demoSeg2">
+            <button class="on">Original</button><button>Vertical 9:16</button>
+            <button>Square 1:1</button><button>Portrait 4:5</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Tabs</label>
+          <nav class="tabs" id="demoTabs">
+            <button class="on">Library</button><button>Review</button><button>Setup</button>
+          </nav>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────────────────────── cards ──────── -->
+    <section class="spec" id="cards">
+      <h3>Cards and empty state</h3>
+      <div class="grid" style="margin-bottom:var(--s-3)">
+        <button class="pcard">
+          <div class="noimg"></div>
+          <div class="body"><div class="t">Candidate Recording</div>
+            <div class="m">4.6 min · 598 words</div></div>
+        </button>
+        <button class="pcard">
+          <div class="noimg"></div>
+          <div class="body"><div class="t">Studio take 2</div>
+            <div class="m">12.4 min · 1,804 words</div></div>
+        </button>
+      </div>
+      <p class="empty">Nothing here yet. Paste a link or point at a recording above.</p>
+    </section>
+
+    <!-- ───────────────────────────────────────────── stats ──────── -->
+    <section class="spec" id="stats">
+      <h3>Stat tiles</h3>
+      <p class="note">One tile is the answer the screen exists to give, so it carries the accent. The rest are context.</p>
+      <div class="statstrip">
+        <div class="stat"><b>4:38</b><span>recording</span></div>
+        <div class="stat hero"><b>3:59</b><span>after cuts</span></div>
+        <div class="stat"><b>13.9%</b><span>removed (0:39)</span></div>
+        <div class="stat"><b>10</b><span>cuts · 25.3s off the ends</span></div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────────────────────── clips ──────── -->
+    <section class="spec" id="clips">
+      <h3>Clip cards</h3>
+      <div class="cliprow">
+        <div class="clipcard on">
+          <div class="ct">Why do gas prices go up in a few hours</div>
+          <div class="cm">0:13–1:06 · 0:52 long</div>
+          <div class="cr">Opens on a hook, ends on a clean break</div>
+          <div class="cx"><span class="badge">Local pick</span><span class="flex"></span>
+            <button class="small ghost">Remove</button></div>
+        </div>
+        <div class="clipcard">
+          <div class="ct">What happens when the price goes up</div>
+          <div class="cm">1:21–1:52 · 0:31 long</div>
+          <div class="cr">Specific, focused vocabulary</div>
+          <div class="cx"><span class="badge">AI pick</span><span class="flex"></span>
+            <button class="small ghost">Remove</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────────────────────── cut cards ──── -->
+    <section class="spec" id="cuts">
+      <h3>Cut cards</h3>
+      <div class="card">
+        <div class="groups">
+          <div class="group">
+            <div class="ghead"><b>Repeated phrases &amp; false starts</b>
+              <span class="count">4/4</span>
+              <span class="bulk"><button class="small ghost">Cut all</button>
+              <button class="small ghost">Keep all</button></span></div>
+            <div class="glist on">
+              <div class="cut-card">
+                <div class="cc-main">
+                  <div class="cc-text">thousand gallons or twenty</div>
+                  <div class="cc-ctx">say it's twenty five [thousand gallons or twenty] thousand gallons You will</div>
+                  <div class="cc-meta"><span class="badge">0:32 · 2.08s</span>
+                    <span class="badge risk-high">high risk</span>
+                    <button class="small ghost">Audition</button></div>
+                </div>
+                <div class="cc-side"><button class="small primary">Cutting</button></div>
+              </div>
+              <div class="cut-card off">
+                <div class="cc-main">
+                  <div class="cc-text">you know</div>
+                  <div class="cc-ctx">and [you know] the second point is</div>
+                  <div class="cc-meta"><span class="badge">1:24 · 0.92s</span>
+                    <span class="badge risk-medium">medium risk</span>
+                    <button class="small ghost">Audition</button></div>
+                </div>
+                <div class="cc-side"><button class="small">Keeping</button></div>
+              </div>
+              <div class="cut-card">
+                <div class="cc-main">
+                  <div class="cc-text">2.4s pause</div>
+                  <div class="cc-ctx">shortened to 0.35s</div>
+                  <div class="cc-meta"><span class="badge">2:02 · 2.05s</span>
+                    <span class="badge">clean seam</span>
+                    <button class="small ghost">Audition</button></div>
+                </div>
+                <div class="cc-side"><button class="small primary">Cutting</button></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────────────────────── transcript ─── -->
+    <section class="spec" id="transcript">
+      <h3>Transcript</h3>
+      <div class="card">
+        <div class="transcript" style="max-height:none">
+          <span>So</span> <span class="now">we</span> <span>move</span> <span>on</span>
+          <span>to</span> <span>the</span> <span class="cut">second</span>
+          <span class="cut">question</span> <span>why</span> <span>do</span>
+          <span class="flag">gas</span> <span>prices</span> <span>go</span>
+          <span>up</span> <span>in</span> <span>a</span> <span>few</span>
+          <span>hours</span> <span>but</span> <span>come</span> <span>down</span>
+          <span>slowly</span>
+        </div>
+        <p class="hint">Playing word · struck through = will be removed · dotted = flagged as mumbled</p>
+      </div>
+      <div class="card">
+        <div class="cardhead"><h3>Fix text panel</h3></div>
+        <div class="fixpanel">
+          <p class="hint" style="margin-top:0">Click a word to correct it. Enter saves, Escape cancels.</p>
+          <div class="row">
+            <input type="text" placeholder="Replace every…">
+            <input type="text" placeholder="…with this">
+            <button>Replace all</button>
+          </div>
+          <p class="hint">23 matches in the transcript.</p>
+        </div>
+        <div class="transcript fixing" style="max-height:none">
+          <span>the</span> <input class="wordedit" value="gas" size="5"> <span>station</span> <span>owners</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────────────────────── player ─────── -->
+    <section class="spec" id="player">
+      <h3>Player and timeline</h3>
+      <div class="card player">
+        <div class="videowrap">
+          <div style="aspect-ratio:16/9;display:grid;place-items:center;color:#5b6472;font-size:var(--t-sm)">video</div>
+        </div>
+        <div class="timeline">
+          <div class="tl-fill" style="width:38%"></div>
+          <div class="tl-keeps"><i style="left:70%;width:9%"></i></div>
+          <div class="tl-cuts">
+            <i style="left:18%;width:4%"></i><i style="left:47%;width:2%"></i>
+            <i class="mine" style="left:62%;width:7%"></i><i style="left:88%;width:3%"></i>
+          </div>
+          <div class="tl-keys">
+            <i style="left:8%"></i><i class="on" style="left:38%"></i>
+            <i style="left:74%"></i>
+          </div>
+          <div class="tl-sel" style="left:30%;width:14%"></div>
+          <div class="tl-head" style="left:38%"></div>
+        </div>
+
+        <div class="selbar">
+          <strong>1:12.4 → 1:26.0 · 13.6s</strong>
+          <span class="flex"></span>
+          <button class="small">Play it</button>
+          <button class="small">Cut this out</button>
+          <button class="small">Keep this</button>
+          <button class="small ghost">Clear</button>
+        </div>
+
+        <div class="playbar">
+          <button class="primary">Play result</button>
+          <span class="time">1:46 / 3:59</span>
+          <span class="flex"></span>
+          <label class="check"><input type="checkbox"> Play original</label>
+          <label class="speedwrap">Speed
+            <select>
+              <option>0.25×</option><option>0.5×</option><option>0.75×</option>
+              <option selected>1×</option><option>1.25×</option><option>1.5×</option>
+              <option>2×</option><option>3×</option><option>4×</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="mine">
+          <span class="minelabel">Your edits</span>
+          <div class="minechips">
+            <span class="minechip cut"><i class="dot2"></i><span>1:12.4–1:26.0</span>
+              <button class="x">×</button></span>
+            <span class="minechip keep"><i class="dot2"></i><span>2:40.0–2:58.5</span>
+              <button class="x">×</button></span>
+          </div>
+          <button class="small ghost">Clear all</button>
+        </div>
+
+        <p class="hint">
+          Drag across the bar to pick a range, or press <kbd>I</kbd> and
+          <kbd>O</kbd> while it plays. Hatched marks are cuts Softcut proposed;
+          solid ones are yours; the green band is a stretch it must not touch.
+          Vertical ticks are crop keyframes.
+        </p>
+      </div>
+
+      <div class="card" style="margin-top:var(--s-3)">
+        <div class="cardhead"><h3>Crop keyframes</h3></div>
+        <div class="field">
+          <label><span>Frame at keyframe 2 of 3</span> <output>30% left</output></label>
+          <input type="range" min="-100" max="100" value="-30">
+          <div class="kf">
+            <div class="kf-head">
+              <button class="small">Add a keyframe here</button>
+              <span class="flex"></span>
+              <button class="small ghost">Remove all</button>
+            </div>
+            <div class="kf-chips">
+              <span class="kfchip"><span>0:00.0 · centre</span><button class="x">×</button></span>
+              <span class="kfchip on"><span>0:18.5 · 30% left</span><button class="x">×</button></span>
+              <span class="kfchip"><span>1:04.2 · 60% right</span><button class="x">×</button></span>
+            </div>
+            <p class="hint">3 keyframes — the frame pans between them as the
+              clip plays. The slider moves whichever one is highlighted.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:var(--s-3)">
+        <div class="cardhead"><h3>Music lane</h3>
+          <span class="muted small">calm-piano-loop.mp3</span>
+          <span class="bulk">
+            <label class="check"><input type="checkbox" checked>
+              Hear it in the preview</label>
+          </span>
+        </div>
+        <div class="field">
+          <label>Where it plays <output>0:12.0 to 3:04.0</output></label>
+          <div class="mlane">
+            <div class="ml-block" style="left:6%;width:82%">
+              <i class="ml-h"></i>
+              <span class="ml-name">calm-piano-loop.mp3</span>
+              <i class="ml-h"></i>
+            </div>
+            <div class="ml-head" style="left:34%"></div>
+          </div>
+          <div class="ml-scale">
+            <span>0:00</span>
+            <span class="muted small">the finished clip</span>
+            <span>3:27</span>
+          </div>
+          <p class="hint">Drag the middle to slide it, an end to trim it. This
+            lane runs on the finished clip's clock, which is why it is not
+            drawn under the main timeline — that one runs on the recording's.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────────────────────── overlays ───── -->
+    <section class="spec" id="overlays">
+      <h3>Overlays</h3>
+      <p class="note">The pictures themselves are drawn by the server, in the
+        same code the render uses, so they are not mocked here. These are the
+        controls around them.</p>
+      <div class="card">
+        <div class="cardhead"><h3>Overlays</h3>
+          <span class="muted small">6 on screen across the recording</span>
+          <span class="bulk">
+            <button class="small">Find the questions</button>
+            <button class="small ghost">Add</button>
+          </span>
+        </div>
+
+        <div class="ovkinds">
+          <button class="small">Question card</button>
+          <button class="small">Question tag</button>
+          <button class="small">Note strip</button>
+          <button class="small">Lower third</button>
+          <button class="small">Points that build</button>
+        </div>
+
+        <div class="ovwarn">
+          2 overlays sit where the captions do (bottom of the frame). They will
+          cover each other.
+          <button class="small">Move the captions to the top</button>
+        </div>
+
+        <div class="ovlist">
+          <div class="ovrow card-kind">
+            <div class="ovhead">
+              <span class="ovkind">Question card</span>
+              <span class="ovtime">0:50.3–0:52.9</span>
+              <span class="ovtext">Should gas stations charge more for credit cards than cash?</span>
+              <button class="x small ghost">Remove</button>
+            </div>
+          </div>
+          <div class="ovrow on">
+            <div class="ovhead">
+              <span class="ovkind">Question tag</span>
+              <span class="ovtime">0:52.9–3:17.3</span>
+              <span class="ovtext">Q3 · Credit card surcharges: allowed?</span>
+              <button class="x small ghost">Remove</button>
+            </div>
+            <div class="ovbody">
+              <div class="field"><label>Badge</label><input type="text" value="Q3"></div>
+              <div class="field"><label>The line</label>
+                <input type="text" value="Credit card surcharges: allowed?"></div>
+              <div class="field"><label>On screen</label>
+                <div class="row">
+                  <input type="number" value="52.9" step="0.1">
+                  <input type="number" value="197.3" step="0.1">
+                  <button class="small">Use the selection</button>
+                </div>
+              </div>
+              <div class="field"><label>Corner</label>
+                <div class="segmented small">
+                  <button class="on">Bottom left</button><button>Bottom right</button>
+                  <button>Top left</button><button>Top right</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="ovrow">
+            <div class="ovhead">
+              <span class="ovkind">Note strip</span>
+              <span class="ovtime">1:04.0–1:18.0</span>
+              <span class="ovtext">Not legal advice. Check your state's own rules.</span>
+              <button class="x small ghost">Remove</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────────────────────── brand ──────── -->
+    <section class="spec" id="brand">
+      <h3>Brand</h3>
+      <p class="note">Colour swatches, asset cards and the chequerboard that
+        lets a transparent logo read as transparent.</p>
+      <div class="card">
+        <div class="swatchgrid" style="margin-top:0">
+          <label class="swatch">
+            <input type="color" value="#F48D2A">
+            <span class="sw-text"><span class="sw-name">Accent</span>
+              <span class="sw-hex">#F48D2A</span></span>
+          </label>
+          <label class="swatch">
+            <input type="color" value="#0B1729">
+            <span class="sw-text"><span class="sw-name">Card background</span>
+              <span class="sw-hex">#0B1729</span></span>
+          </label>
+          <label class="swatch">
+            <input type="color" value="#FFFFFF">
+            <span class="sw-text"><span class="sw-name">Text</span>
+              <span class="sw-hex">#FFFFFF</span></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:var(--s-3)">
+        <div class="assetgrid">
+          <div class="assetcard">
+            <h4>Logo</h4>
+            <p class="hint">Sits in the corner of the app, beside the name.</p>
+            <div class="assetshot"><span class="none">No logo — the name is
+              shown as text</span></div>
+            <div class="assetactions">
+              <label class="filebtn">Choose a file</label>
+              <button class="small ghost" disabled>Remove</button>
+              <span class="badge">Drawn for you</span>
+            </div>
+          </div>
+          <div class="assetcard">
+            <h4>Tab icon</h4>
+            <p class="hint">The little square in the browser tab.</p>
+            <div class="assetshot"><span class="none">generated preview</span></div>
+            <div class="assetactions">
+              <label class="filebtn">Choose a file</label>
+              <button class="small ghost">Remove</button>
+              <span class="badge">Yours</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────────────────────── status ─────── -->
+    <section class="spec" id="status">
+      <h3>Status and feedback</h3>
+      <div class="card">
+        <div class="field"><label>Badges</label>
+          <div class="bench">
+            <span class="badge">0:32 · 2.08s</span>
+            <span class="badge risk-medium">medium risk</span>
+            <span class="badge risk-high">high risk</span>
+            <span class="badge">clean seam</span>
+          </div>
+        </div>
+        <div class="field"><label>Pills</label>
+          <div class="bench"><span class="pill ok">ok</span><span class="pill bad">missing</span></div>
+        </div>
+        <div class="field"><label>Progress bar (as it appears pinned at the bottom)</label>
+          <div class="jobbar on" style="position:static;max-width:none;left:auto;right:auto;bottom:auto">
+            <div class="jb-text"><strong>Candidate Recording</strong>
+              <span class="muted">Transcribing — 132s of 278s</span></div>
+            <div class="jb-track"><div class="jb-fill" style="width:54%"></div></div>
+            <button class="ghost small">Cancel</button>
+          </div>
+        </div>
+        <div class="field"><label>Toasts</label>
+          <div class="bench col">
+            <div class="toast on" style="position:static;transform:none;max-width:none">Replaced 23 occurrences.</div>
+            <div class="toast on bad" style="position:static;transform:none;max-width:none">That file has no audio track, so there is nothing to clean.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="cardhead"><h3>Walkthrough card</h3></div>
+        <div class="wt card" style="box-shadow:none;margin:0">
+          <h2>How should it look?</h2>
+          <p>Softcut opens light. If you'd rather it followed whatever this computer is set to, pick that here.</p>
+          <div class="segmented" style="margin-top:var(--s-3)">
+            <button class="on">Keep it light</button><button>Follow my computer</button><button>Always dark</button>
+          </div>
+          <div class="wt-dots"><i></i><i></i><i></i><i></i><i></i><i class="on"></i></div>
+          <div class="row end"><button class="ghost">Skip</button><button class="primary">Get started</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────────────────────── setup ──────── -->
+    <section class="spec" id="setup">
+      <h3>Setup rows and log</h3>
+      <div class="card">
+        <div class="health">
+          <div><span class="nm">ffmpeg</span><span class="dt">version 9.0.2-full_build</span><span class="pill ok">ok</span></div>
+          <div><span class="nm">ASR model</span><span class="dt">zipformer-small-en — encoder int8</span><span class="pill ok">ok</span></div>
+          <div><span class="nm">Larger model</span><span class="dt">~350 MB · slower on a low-end CPU</span>
+            <span class="pill bad">not installed</span><button class="small primary">Download</button></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="loglist">
+          <div>render · Candidate Recording · done · 3:59 out · 10 cuts · 48.2s</div>
+          <div>analyze · Candidate Recording · done · 77 cuts · 28.3s</div>
+        </div>
+      </div>
+    </section>
+
+    </div>
+  </div>
+</main>
+
+<script>
+  /* Same theme contract as the app: light by default, "system" resolved to a
+     concrete value so the stylesheet needs only one dark palette. */
+  const KEY = 'softcut.theme';
+  const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  const pref = () => {
+    try { const v = localStorage.getItem(KEY);
+      if (v === 'light' || v === 'dark' || v === 'system') return v; } catch {}
+    return 'light';
+  };
+  function apply(p) {
+    document.documentElement.dataset.theme =
+      p === 'system' ? (mq && mq.matches ? 'dark' : 'light') : p;
+    document.querySelectorAll('#themePick button').forEach(b =>
+      b.classList.toggle('on', b.dataset.pref === p));
+  }
+  document.getElementById('themePick').onclick = e => {
+    const b = e.target.closest('button[data-pref]');
+    if (!b) return;
+    try { localStorage.setItem(KEY, b.dataset.pref); } catch {}
+    apply(b.dataset.pref);
+  };
+  if (mq && mq.addEventListener) mq.addEventListener('change', () => {
+    if (pref() === 'system') apply('system');
+  });
+  apply(pref());
+
+  /* Swatches and spacing are generated from the live tokens, so this page
+     can never describe a colour the stylesheet no longer has. */
+  const TOKENS = [
+    ['--bg', 'Page'], ['--bg-2', 'Sunken'], ['--panel', 'Panel'],
+    ['--panel-2', 'Panel alt'], ['--raised', 'Raised'], ['--line', 'Border'],
+    ['--ink', 'Text'], ['--ink-2', 'Text 2'], ['--muted', 'Muted'],
+    ['--accent', 'Accent'], ['--accent-2', 'Accent 2'],
+    ['--warn', 'Warning'], ['--danger', 'Danger'], ['--cut', 'Cut marker'],
+  ];
+  const sw = document.getElementById('swatches');
+  const read = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  function paintSwatches() {
+    sw.innerHTML = '';
+    TOKENS.forEach(([name, label]) => {
+      const d = document.createElement('div');
+      d.className = 'sw';
+      d.innerHTML = `<i style="background:var(${name})"></i><b>${label}</b><code>${name}: ${read(name)}</code>`;
+      sw.appendChild(d);
+    });
+  }
+  paintSwatches();
+  new MutationObserver(paintSwatches).observe(document.documentElement,
+    { attributes: true, attributeFilter: ['data-theme'] });
+
+  const spacing = document.getElementById('spacing');
+  [['--s-1', 5], ['--s-2', 8], ['--s-3', 13], ['--s-4', 21], ['--s-5', 34], ['--s-6', 55]]
+    .forEach(([n, px]) => {
+      const r = document.createElement('div');
+      r.className = 'spacerow';
+      r.innerHTML = `<code>${n} · ${px}px</code><i style="width:${px}px"></i>`;
+      spacing.appendChild(r);
+    });
+
+  /* Highlight the section you are actually looking at. Tracks the heading
+     nearest the top of the viewport rather than whichever one happens to be
+     intersecting, so short sections at the end still register. */
+  const links = [...document.querySelectorAll('.galnav a')];
+  const sections = links
+    .map(a => document.getElementById(a.getAttribute('href').slice(1)))
+    .filter(Boolean);
+
+  function spy() {
+    const top = 110;
+    let active = sections[0];
+    for (const s of sections) {
+      if (s.getBoundingClientRect().top - top <= 0) active = s;
+    }
+    // At the very bottom the last section wins, however short it is.
+    if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 4) {
+      active = sections[sections.length - 1];
+    }
+    links.forEach(a => a.classList.toggle('on', a.getAttribute('href').slice(1) === active.id));
+    return active.id;
+  }
+  /* Driven by a timer as well as the scroll event. requestAnimationFrame is
+     throttled when the tab is not in front, and scroll events themselves turn
+     out to be dropped for some programmatic scrolls — either one leaves the
+     highlight pointing at the wrong section. Reading fourteen bounding boxes
+     six times a second costs nothing and cannot miss. */
+  let lastActive = null;
+  function spyIfChanged() {
+    const id = spy();
+    if (id !== lastActive) lastActive = id;
+  }
+  addEventListener('scroll', spyIfChanged, { passive: true });
+  addEventListener('resize', spyIfChanged);
+  setInterval(spyIfChanged, 150);
+  spy();
+
+  /* Make the demo selectors behave, so clicking them shows the real states. */
+  ['demoSeg', 'demoSeg2', 'demoTabs'].forEach(id => {
+    const box = document.getElementById(id);
+    box.onclick = e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      [...box.children].forEach(c => c.classList.toggle('on', c === b));
+    };
+  });
+</script>
+</body>
+</html>
