@@ -16,12 +16,15 @@
 # stay resumable/replaceable independent of the app build. Bundling them here
 # would just be a second, redundant copy.
 
+import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all
 
 block_cipher = None
 ROOT = Path(SPECPATH)
+sys.path.insert(0, str(ROOT))
+from app.version import __version__ as APP_VERSION  # noqa: E402
 
 datas = [
     (str(ROOT / "web"), "web"),
@@ -105,3 +108,22 @@ coll = COLLECT(
                         # scanners before; not worth the install-time risk.
     name="Softcut",
 )
+
+# macOS only: wrap the onedir build as a real, double-clickable Softcut.app.
+# console=True above means double-clicking still opens a Terminal window
+# behind it — the same "nothing runs silently" promise the Windows build
+# makes, kept instead of hidden just because the platform changed.
+if sys.platform == "darwin":
+    icns = ROOT / "installer" / "softcut.icns"
+    app = BUNDLE(
+        coll,
+        name="Softcut.app",
+        icon=str(icns) if icns.exists() else None,
+        bundle_identifier="com.hassaanbm.softcut",
+        info_plist={
+            "NSHighResolutionCapable": True,
+            "CFBundleShortVersionString": APP_VERSION,
+            "CFBundleVersion": APP_VERSION,
+            "NSHumanReadableCopyright": "",
+        },
+    )

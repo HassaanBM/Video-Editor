@@ -170,8 +170,10 @@ function fmtx(t) {
 function showScreen(name) {
   $$('.screen').forEach(el => el.classList.toggle('on', el.id === `screen-${name}`));
   $$('#nav button').forEach(b => b.classList.toggle('on', b.dataset.screen === name));
-  $('.actionbar').style.display = name === 'review' ? 'flex' : 'none';
-  syncActionBarSpace();
+  $('#exportWrap').hidden = name !== 'review';
+  $('#headMeta').hidden = name !== 'review';
+  document.body.classList.toggle('editor-open', name === 'review');
+  if (name !== 'review') { $('#video').pause(); P.playing = false; }
   // Brand is a panel inside Settings now, not a screen of its own, so both
   // render together whenever Settings opens — which of its panels is
   // visible is a separate, purely client-side toggle (see showSettingsSection).
@@ -192,6 +194,105 @@ $('#settingsNav').onclick = e => {
 };
 
 $('#navSettings').onclick = () => showScreen('setup');
+
+/* ─────────────────────────────────────────────────────── export menu ─── */
+
+$('#exportBtn').onclick = e => {
+  e.stopPropagation();
+  $('#exportMenu').classList.toggle('on');
+};
+$('#exportMenu').addEventListener('click', e => {
+  if (e.target.closest('button')) $('#exportMenu').classList.remove('on');
+});
+document.addEventListener('click', () => $('#exportMenu').classList.remove('on'));
+
+/* ───────────────────────────────────────────────── editor panel chrome ─── */
+
+// Tools panel: the tabs are the title bar, and switching one must not also
+// toggle the panel collapsed (a dblclick on a tab is the rare edge case
+// that does both, which is fine).
+$('#toolsTabs').querySelectorAll('button').forEach(btn => {
+  btn.onclick = e => {
+    e.stopPropagation();
+    $('#toolsTabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn));
+    $$('#toolsPanel > .panelbody > .tabpane').forEach(
+      p => p.classList.toggle('on', p.dataset.pane === btn.dataset.tab));
+    // Centering the selected tab (rather than snapping it flush to an edge)
+    // leaves a sliver of its neighbour showing whenever there's more to
+    // scroll to, so the tab strip never looks like the whole list fit.
+    btn.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+  };
+});
+
+// Collapsing the Tools column is horizontal — it shrinks to a thin strip so
+// Preview can grow into the freed space, not just hide its own contents in
+// place. Double-click is deliberately the only way in: an everyday action
+// has no business living behind a title-bar icon nobody will find, and a
+// rare one has no business cluttering the title bar with a button for it.
+$('#toolsTitle').addEventListener('dblclick', () => {
+  $('#toolsPanel').classList.toggle('collapsed');
+});
+
+// Preview has no such toggle — it is the one thing on this screen that
+// should never shrink to a strip — but it does get to go full-screen.
+const maxScrim = document.createElement('div');
+maxScrim.className = 'maxscrim';
+document.body.appendChild(maxScrim);
+$('#previewMaximize').onclick = () => {
+  const on = $('#previewPanel').classList.toggle('maximized');
+  maxScrim.classList.toggle('on', on);
+  $('#previewMaximize').textContent = on ? '⤡' : '⤢';
+  $('#previewMaximize').title = on ? 'Restore' : 'Maximize';
+};
+maxScrim.onclick = () => {
+  $('#previewPanel').classList.remove('maximized');
+  maxScrim.classList.remove('on');
+  $('#previewMaximize').textContent = '⤢';
+  $('#previewMaximize').title = 'Maximize';
+};
+
+// The top row's height is a drag, same as resizing any editor's panels.
+(function () {
+  const resizer = $('#rowResizer');
+  const topRow = $('#topRow');
+  let dragging = false, startY = 0, startH = 0;
+  resizer.addEventListener('mousedown', e => {
+    dragging = true; resizer.classList.add('active');
+    startY = e.clientY; startH = topRow.getBoundingClientRect().height;
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    topRow.style.height = `${Math.max(260, Math.min(900, startH + (e.clientY - startY)))}px`;
+  });
+  document.addEventListener('mouseup', () => { dragging = false; resizer.classList.remove('active'); });
+})();
+
+// Timeline zoom: widens the scrollable inner track so a manual cut can be
+// placed precisely instead of fighting for a pixel at full-clip width.
+$('#tlZoom').addEventListener('input', function () {
+  $('#tlInner').style.width = `${this.value * 100}%`;
+});
+
+// The Preview/Tools split is a drag too, the same as the row above it.
+(function () {
+  const resizer = $('#colResizer');
+  const tools = $('#toolsPanel');
+  let dragging = false, startX = 0, startW = 0;
+  resizer.addEventListener('mousedown', e => {
+    if (tools.classList.contains('collapsed')) return;
+    dragging = true; resizer.classList.add('active');
+    startX = e.clientX; startW = tools.getBoundingClientRect().width;
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    // Dragging right shrinks the Tools column (it sits to the right of the
+    // handle), so the width moves opposite to the pointer.
+    tools.style.flexBasis = `${Math.max(240, Math.min(720, startW - (e.clientX - startX)))}px`;
+  });
+  document.addEventListener('mouseup', () => { dragging = false; resizer.classList.remove('active'); });
+})();
 
 /* ───────────────────────────────────────────────────── notifications ─── */
 
@@ -586,7 +687,6 @@ const jobbar = {
     $('#jbFill').style.width = `${Math.round(job.progress * 100)}%`;
     $('#jbPct').textContent = `${Math.round(job.progress * 100)}%`;
     $('#jbEta').textContent = etaText(job);
-    syncActionBarSpace();
   },
   hide() { this.el.classList.remove('on'); this.current = null; },
 };
@@ -798,6 +898,44 @@ function applyPayload(payload) {
   setupPlayer(payload);
 }
 
+/* Click the title to rename it. The rename also renames any clip still
+ * carrying the video's own name (see /rename in app/main.py), so a render
+ * started right after picks up the new name — not just the heading. */
+$('#revTitle').onclick = () => {
+  if (!S.project) return;
+  const h2 = $('#revTitle');
+  const current = h2.textContent;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'renametitle';
+  input.value = current;
+  input.maxLength = 90;
+  h2.replaceWith(input);
+  input.focus();
+  input.select();
+
+  let done = false;
+  const commit = async () => {
+    if (done) return;
+    done = true;
+    const val = input.value.trim();
+    input.replaceWith(h2);
+    if (!val || val === current) { h2.textContent = current; return; }
+    try {
+      applyPayload(await api(`/api/project/${S.project.project.id}/rename`, {
+        method: 'POST', body: { title: val, clip: (S.clip || {}).id || '' },
+      }));
+      toast('Renamed.');
+      loadState();
+    } catch (e) { h2.textContent = current; toast(e.message, true); }
+  };
+  input.addEventListener('blur', commit);
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') input.blur();
+    else if (e.key === 'Escape') { input.value = current; input.blur(); }
+  });
+};
+
 /* ─────────────────────────────────────────────────────────────── clips ─── */
 
 const SOURCE_LABEL = { llm: 'AI pick', local: 'Local pick', manual: 'Yours', full: 'Whole recording' };
@@ -816,7 +954,6 @@ function renderClips() {
     el.innerHTML = `
       <div class="ct"></div>
       <div class="cm"></div>
-      <div class="cr"></div>
       <div class="cx">
         <span class="badge"></span>
         <span class="flex"></span>
@@ -824,7 +961,6 @@ function renderClips() {
       </div>`;
     $('.ct', el).textContent = c.title;
     $('.cm', el).textContent = `${fmt(c.start)}–${fmt(c.end)} · ${fmt(c.duration)} long`;
-    $('.cr', el).textContent = c.reason || '';
     $('.badge', el).textContent = SOURCE_LABEL[c.source] || c.source;
     el.onclick = ev => {
       if (ev.target.closest('button')) return;
@@ -2585,6 +2721,18 @@ function renderSelection() {
   bar.hidden = false;
   $('#selRange').textContent =
     `${fmtx(r[0])} \u2192 ${fmtx(r[1])}  \u00b7  ${(r[1] - r[0]).toFixed(1)}s`;
+
+  // Position the toolkit right next to the selection itself, in viewport
+  // coordinates \u2014 not as a child of the (possibly zoomed/scrolled) track,
+  // so it is never clipped by the timeline's own scroll area.
+  const bandRect = band.getBoundingClientRect();
+  const barRect = bar.getBoundingClientRect();
+  let top = bandRect.top - barRect.height - 8;
+  if (top < 4) top = bandRect.bottom + 8;
+  let left = bandRect.left + bandRect.width / 2 - barRect.width / 2;
+  left = Math.max(4, Math.min(window.innerWidth - barRect.width - 4, left));
+  bar.style.top = `${top}px`;
+  bar.style.left = `${left}px`;
 }
 
 function clearSelection() {
@@ -2775,8 +2923,6 @@ function audition(start, end) {
 }
 
 /* ─────────────────────────────────────────────────────────── actions ─── */
-
-$('#backBtn').onclick = () => { $('#video').pause(); P.playing = false; showScreen('library'); };
 
 $('#timelineBtn').onclick = async () => {
   if (!S.project || !S.clip) return;
@@ -3284,6 +3430,12 @@ function renderSetup() {
   if (!S.state) return;
   renderUpdate(S.state.update && { ...S.state.update, current: S.state.version || S.state.update.current });
   renderAi();
+  // "Version & Publish" only makes sense where publishing is even possible.
+  // A child build still uses this panel to check for updates, so the panel
+  // stays — it just needs a name that doesn't promise something it can't do.
+  const versionLabel = S.state.is_parent ? 'Version & Publish' : 'Version & Updates';
+  $('#versionPanelTitle').textContent = versionLabel;
+  $('button[data-sec="version"]').textContent = versionLabel;
   if (S.state.is_parent) renderPublish();
   renderSchedule();
   renderDrive();
@@ -3813,26 +3965,9 @@ document.getElementById('themePick').onclick = e => {
 
 /* ───────────────────────────────────────────── layout housekeeping ─── */
 
-// The action bar is fixed to the bottom and changes height as it wraps — two
-// rows on a phone, one on a laptop, taller again once it holds an output
-// path. A hard-coded page padding gets this wrong at some width and hides the
-// end of the last card, so measure it instead.
-function syncActionBarSpace() {
-  const bar = $('.actionbar');
-  const main = document.querySelector('main');
-  if (!bar || !main) return;
-  const visible = getComputedStyle(bar).display !== 'none';
-  const h = visible ? bar.getBoundingClientRect().height : 0;
-  main.style.paddingBottom = `${Math.round(h) + 26}px`;
-  // The progress bar and toasts stack above the action bar off this value.
-  document.documentElement.style.setProperty('--actionbar-h', `${Math.round(h)}px`);
-}
-
-if (window.ResizeObserver) {
-  const ro = new ResizeObserver(syncActionBarSpace);
-  ro.observe($('.actionbar'));
-}
-window.addEventListener('resize', syncActionBarSpace);
+// There is no fixed footer any more — Export moved to the header, and the
+// render-progress jobbar/toasts just sit at a fixed inset (--actionbar-h
+// defaults to 0px in their CSS) with nothing left to clear.
 
 /* ─────────────────────────────────────────────────────────── start ─── */
 

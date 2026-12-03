@@ -185,6 +185,24 @@ a { color: var(--accent); }
   box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
+/* The editor's own title + file details, in the header rather than taking
+   a whole row of the screen below — the title still reads as a title, the
+   details beside it are the smallest running text in the app. */
+.headmeta {
+  display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; overflow: hidden;
+  font-size: var(--t-md); font-weight: var(--w-semi);
+}
+.headmeta #revTitle { cursor: pointer; border-radius: var(--r-sm); padding: 2px 6px; margin-left: -6px; white-space: nowrap; }
+.headmeta #revTitle:hover { background: var(--raised); }
+.headmeta .muted { font-size: var(--t-xs); font-weight: var(--w-regular); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+input.renametitle {
+  font: inherit; font-size: var(--t-md); font-weight: var(--w-semi);
+  color: var(--ink); background: var(--panel); border: 1px solid var(--accent);
+  border-radius: var(--r-sm); padding: 1px 5px; margin-left: -6px; width: 26ch; max-width: 40vw;
+}
+
+@media (max-width: 900px) { .headmeta { display: none; } }
+
 /* ─────────────────────────────────────────────── top-right icons ─── */
 
 .topright { margin-left: auto; display: flex; align-items: center; gap: var(--s-2); }
@@ -214,6 +232,28 @@ a { color: var(--accent); }
 }
 .dropcard-list { max-height: 360px; overflow: auto; padding: var(--s-2) var(--s-3); }
 .dropcard-list .hint { margin: var(--s-1) 0; }
+
+/* ───────────────────────────────────────────────────────── export ─── */
+
+.exportwrap { position: relative; }
+.exportbtn {
+  display: flex; align-items: center; gap: 6px; border: 0; cursor: pointer;
+  background: var(--grad); color: var(--accent-ink); font-weight: var(--w-semi);
+  font-size: var(--t-sm); padding: 9px 11px 9px 15px; border-radius: var(--r-sm);
+}
+.exportbtn .car { opacity: .85; font-size: 10px; }
+.exportmenu {
+  position: absolute; right: 0; top: calc(100% + 8px); width: 250px; z-index: 40;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm);
+  box-shadow: var(--shadow-lg); padding: 6px; display: none;
+}
+.exportmenu.on { display: block; }
+.exportmenu button {
+  width: 100%; text-align: left; border: 0; background: transparent; cursor: pointer;
+  padding: var(--s-2) var(--s-2); border-radius: 7px; font-size: var(--t-sm); color: var(--ink);
+}
+.exportmenu button:hover { background: var(--accent-soft); }
+.exportmenu button span { display: block; color: var(--muted); font-size: var(--t-xs); margin-top: 1px; }
 
 main { max-width: 1240px; margin: 0 auto; padding: var(--s-4) var(--s-4) 96px; }
 
@@ -402,29 +442,145 @@ output { color: var(--ink-2); font-variant-numeric: tabular-nums; font-weight: v
 
 /* ───────────────────────────────────────────────────────────── review ─── */
 
-.reviewhead { display: flex; gap: var(--s-4); align-items: flex-start; flex-wrap: wrap; margin-bottom: var(--s-4); }
-
-.statstrip { display: flex; gap: var(--s-2); margin-left: auto; flex-wrap: wrap; }
-.stat {
-  text-align: left; min-width: 96px;
-  background: var(--panel); border: 1px solid var(--line);
-  border-radius: var(--r-sm); padding: var(--s-2) var(--s-3);
+/* A minimal, single-line status bar at the foot of the editor — the IDE
+   convention (VS Code, Notepad++): small text reporting state, not a row
+   of big dashboard tiles competing with the panels above it for attention. */
+.statusbar {
+  flex: none; display: flex; align-items: center;
+  padding: 3px var(--s-2); border-top: 1px solid var(--line);
+  background: var(--panel-2); font-size: var(--t-xs); color: var(--muted);
 }
-.stat b {
-  display: block; font-size: var(--t-lg); font-weight: var(--w-bold);
-  letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.2;
-}
-.stat span { color: var(--muted); font-size: var(--t-xs); letter-spacing: .03em; }
-.stat.hero { border-color: var(--accent-line); background: var(--accent-soft); }
-.stat.hero b { color: var(--accent); font-size: var(--t-xl); }
+.statstrip { display: flex; gap: var(--s-3); flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.stat { display: flex; gap: 4px; }
+.stat b { font-weight: var(--w-semi); color: var(--ink-2); }
+.stat span { color: var(--muted); }
+.stat.hero b { color: var(--accent); }
 
-.reviewgrid {
-  display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: var(--s-3); align-items: start;
-}
-.col-side { position: sticky; top: 76px; }
+/* The clip picker moved inside the Tools panel's "Clips" tab — this is just
+   the horizontally-scrolling row of cards, not a full-width strip above
+   the grid any more. */
+.cliprow { margin-bottom: var(--s-2); }
 
-/* ───────────────────────────────────────────────────────────── clips ─── */
+/* ───────────────────────────────────────────── editor: panels & layout ─── */
+
+/* A resizable 2-column top row (Preview | Tools) over a full-width Timeline
+   row — replaces the old single scrolling column + sticky sidebar. Each
+   panel keeps the exact ids/classes of the card it used to be, so none of
+   the rendering logic in app.js had to change, only where things sit. */
+.gridhost { display: flex; flex-direction: column; gap: var(--s-2); flex: 1; min-height: 0; }
+.toprow { display: flex; gap: var(--s-3); align-items: stretch; height: 520px; min-height: 220px; flex: none; }
+.toprow .panel { min-width: 0; }
+.cell-tools { flex: 0 0 360px; transition: flex-basis .18s ease; container-type: inline-size; container-name: tools; }
+.cell-preview { flex: 1 1 auto; min-width: 0; }
+.cell-tools.collapsed { flex-basis: 46px; overflow: hidden; }
+
+.rowresizer, .colresizer {
+  flex: none; cursor: row-resize; display: flex; align-items: center; justify-content: center;
+  position: relative; z-index: 5;
+}
+.rowresizer { height: 9px; margin: -5px 0; border-radius: 5px; }
+.rowresizer::before, .colresizer::before { content: ""; border-radius: 3px; background: var(--line); }
+.rowresizer::before { width: 44px; height: 4px; }
+.rowresizer:hover::before, .rowresizer.active::before,
+.colresizer:hover::before, .colresizer.active::before { background: var(--accent); }
+.colresizer { width: 9px; margin: 0 -5px; cursor: col-resize; }
+.colresizer::before { width: 4px; height: 44px; }
+.colresizer:has(+ .cell-tools.collapsed) { display: none; }
+
+/* Fills whatever height is left below the clip strip — a fixed top-row
+   height plus a flexible Timeline row rather than two fixed heights that
+   could leave blank space under them, or a page that scrolls past the
+   fold. See "body.editor-open" below for the chain that makes that space
+   exist in the first place. */
+.cell-timeline { flex: 1 1 auto; min-height: 210px; display: flex; flex-direction: column; }
+
+/* The editor screen fills the window instead of sitting in the page's
+   usual centred, max-width column — there is nothing to centre once every
+   panel is meant to use the space it's given. */
+body.editor-open { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+body.editor-open .topbar { flex: none; }
+body.editor-open main {
+  flex: 1; min-height: 0; max-width: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+body.editor-open #screen-review {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  overflow-y: auto; overflow-x: hidden;
+  padding: var(--s-3) var(--s-4); gap: 0;
+}
+body.editor-open .statusbar { flex: none; }
+/* A floor, not a target: on anything but a pathologically short window this
+   never engages and the grid fills exactly what's left below the clip
+   strip. On one short enough that the clip strip and status bar alone
+   outgrow the window, the screen scrolls instead of squeezing every panel
+   to nothing. */
+body.editor-open .gridhost { min-height: 360px; }
+
+.panel {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r);
+  box-shadow: var(--shadow); display: flex; flex-direction: column; position: relative;
+}
+.panel .panelbody { padding: var(--s-3); overflow: auto; flex: 1; min-height: 0; }
+.panel .ptitle {
+  display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--line); background: var(--panel-2); flex: none; border-radius: var(--r) var(--r) 0 0;
+}
+.panel .ptitle h3 { margin: 0; font-size: var(--t-sm); font-weight: var(--w-semi); flex: 1; }
+.panel .ptools { display: flex; align-items: center; gap: 2px; flex: none; }
+.ptool {
+  width: 26px; height: 26px; border-radius: var(--r-sm); border: 0; background: transparent;
+  display: grid; place-items: center; color: var(--muted); cursor: pointer; font-size: var(--t-sm); flex: none;
+}
+.ptool:hover { background: var(--raised); color: var(--ink); }
+.zoomrange { width: 80px; accent-color: var(--accent); cursor: pointer; }
+
+/* The Tools panel has no separate title text — the tabs themselves are the
+   title bar, so there is nothing redundant to read before getting to them. */
+.ptitle-tabs { padding: 0 var(--s-2) 0 2px; }
+.ptabs-title {
+  display: flex; flex-wrap: nowrap; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: thin;
+}
+.ptabs-title button {
+  flex: none; border: 0; background: transparent; padding: var(--s-2) 4px; margin-right: var(--s-4);
+  font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--muted); cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+.ptabs-title button.on {
+  color: var(--accent); background: var(--accent-soft); border-color: transparent;
+  border-radius: var(--r-sm) var(--r-sm) 0 0; font-weight: var(--w-bold);
+}
+.collapsedlabel { display: none; font-size: var(--t-sm); font-weight: var(--w-semi); }
+.cell-tools.collapsed .ptabs-title { display: none; }
+.cell-tools.collapsed .collapsedlabel {
+  display: block; writing-mode: vertical-rl; text-orientation: mixed; white-space: nowrap;
+}
+.cell-tools.collapsed .ptitle { flex-direction: column; height: 100%; padding: var(--s-3) 0; border-bottom: 0; }
+
+.tabpane { display: none; } .tabpane.on { display: block; }
+
+.panel.maximized {
+  position: fixed; inset: 70px var(--s-4) var(--s-4); z-index: 150; box-shadow: var(--shadow-lg);
+}
+.maxscrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .3); z-index: 140; display: none; }
+.maxscrim.on { display: block; }
+
+/* Preview centers and resizes to whatever room the panel has, instead of
+   stretching to the container's width and overflowing past its height. */
+.previewbody { display: flex; flex-direction: column; height: 100%; }
+.screenbox { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.screenbox .videowrap {
+  width: auto; height: auto; max-width: 100%; max-height: 100%; aspect-ratio: 16/9;
+}
+.screenbox .videowrap video { width: 100%; height: 100%; }
+.previewbody .playbar, .previewbody .mine, .previewbody .hint { flex: none; }
+
+/* Timeline: zoom widens .tl-inner (set via JS); .tl-scroll is the only
+   thing that actually scrolls, so the selection bar and Music card below
+   it stay put while you scrub through a zoomed-in stretch. */
+.tl-scroll { overflow-x: auto; overflow-y: hidden; }
+.tl-inner { min-width: 100%; }
+
+/* ─────────────────────────────────────────────────────────── clips ─── */
 
 .cliprow { display: flex; gap: var(--s-3); overflow-x: auto; padding: 2px 2px var(--s-2); scrollbar-width: thin; }
 .clipcard {
@@ -505,11 +661,15 @@ output { color: var(--ink-2); font-variant-numeric: tabular-nums; font-weight: v
   background: var(--ink); pointer-events: none; border-radius: 2px;
 }
 
+/* Fixed, not in normal flow: a selection toolkit that pushed the panel
+   taller every time you dragged a range would fight the "fill the screen,
+   nothing left over" layout. Positioned in JS (renderSelection) right next
+   to the selection itself, the same way a real editor's does it. */
 .selbar {
-  display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap;
-  margin-top: var(--s-2); padding: var(--s-2) var(--s-3);
-  background: var(--accent-soft); border: 1px solid var(--accent-line);
-  border-radius: var(--r-sm);
+  position: fixed; z-index: 120; display: flex; align-items: center; gap: var(--s-2); flex-wrap: nowrap;
+  padding: var(--s-2) var(--s-3); background: var(--panel);
+  border: 1px solid var(--accent-line); border-radius: var(--r-sm); box-shadow: var(--shadow-lg);
+  white-space: nowrap;
 }
 .selbar strong { font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
 
@@ -820,8 +980,15 @@ kbd {
 /* ───────────────────────────────────────────────────────── transcript ─── */
 
 .transcript {
-  max-height: 340px; overflow: auto; line-height: 2.1;
+  max-height: 340px; overflow-y: auto; overflow-x: hidden; line-height: 2.1;
   font-size: var(--t-md); padding: 4px 2px; scrollbar-width: thin;
+}
+/* Words wrap normally at any width the Tools column is resized to. Only
+   once the panel itself is this narrow does wrapping stop being usable and
+   a horizontal scroll take over instead. */
+@container tools (max-width: 400px) {
+  .transcript { overflow-x: auto; }
+  .transcript span { white-space: nowrap; }
 }
 .transcript span { cursor: pointer; padding: 2px 3px; border-radius: 5px; transition: background .1s; }
 .transcript span:hover { background: var(--accent-soft); }
@@ -1022,9 +1189,16 @@ input.wordedit {
 /* ──────────────────────────────────────────────────────── responsive ─── */
 
 @media (max-width: 1000px) {
-  .reviewgrid { grid-template-columns: 1fr; }
-  .col-side { position: static; }
   .statstrip { margin-left: 0; }
+}
+
+@media (max-width: 900px) {
+  .toprow { flex-wrap: wrap; height: auto; }
+  .cell-tools, .cell-preview { flex: 1 1 100%; }
+  .cell-preview { order: -1; }
+  .cell-tools.collapsed { flex-basis: 100%; }
+  .rowresizer { display: none; }
+  .previewbody .screenbox { min-height: 200px; }
 }
 
 @media (max-width: 620px) {
@@ -1039,8 +1213,6 @@ input.wordedit {
   .statstrip { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
   .stat { min-width: 0; }
   .transcript { max-height: 260px; }
-  .actionbar { flex-wrap: wrap; padding: var(--s-3); }
-  .actionbar button { flex: 1 1 110px; }
   .grid { grid-template-columns: 1fr; }
   .clipcard { flex-basis: 196px; }
   .health .nm { min-width: 0; flex: 1 1 100%; }

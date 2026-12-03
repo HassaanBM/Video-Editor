@@ -17,6 +17,10 @@
     <button data-screen="library" class="on">Library</button>
     <button data-screen="review" disabled>Editor</button>
   </nav>
+  <div class="headmeta" id="headMeta" hidden>
+    <span id="revTitle" title="Click to rename">—</span>
+    <span class="muted" id="revMeta"></span>
+  </div>
   <div class="topright">
     <div class="iconwrap">
       <button class="iconbtn" id="navBell" title="Notifications" aria-label="Notifications">
@@ -50,6 +54,17 @@
                  1.65 0 0 0-1.51 1z"/>
       </svg>
     </button>
+    <div class="exportwrap" id="exportWrap" hidden>
+      <button class="exportbtn" id="exportBtn">Export <span class="car">▾</span></button>
+      <div class="exportmenu" id="exportMenu">
+        <button id="renderBtn">Render video
+          <span>One pass: cuts, crossfades, framing, captions.</span>
+        </button>
+        <button id="timelineBtn" title="Write FCPXML, EDL and a cut list without rendering">Timeline only
+          <span>Writes FCPXML / EDL / cut list — no rendering.</span>
+        </button>
+      </div>
+    </div>
   </div>
 </header>
 
@@ -122,43 +137,238 @@
 <!-- ────────────────────────────────────────────────── Review ───────────── -->
 <section id="screen-review" class="screen">
 
-  <div class="reviewhead">
-    <div>
-      <h2 id="revTitle">—</h2>
-      <p class="muted" id="revMeta"></p>
-    </div>
-    <div class="statstrip" id="statStrip"></div>
-  </div>
+  <div class="gridhost">
+    <div class="toprow" id="topRow">
 
-  <div class="card clipsbar">
-    <div class="cardhead">
-      <h3>Clips</h3>
-      <span class="muted small" id="clipsNote">One clip to start: the whole recording.</span>
-      <span class="bulk">
-        <button class="small" id="suggestBtn">Find the best bits</button>
-        <button class="small ghost" id="addClipBtn">Add clip</button>
-      </span>
-    </div>
-    <div id="clipList" class="cliprow"></div>
-  </div>
+      <!-- PREVIEW -->
+      <div class="panel cell-preview" id="previewPanel">
+        <div class="ptitle">
+          <h3>Preview</h3>
+          <div class="ptools">
+            <button class="ptool" id="previewMaximize" title="Maximize">⤢</button>
+          </div>
+        </div>
+        <div class="panelbody previewbody">
+          <div class="screenbox">
+            <div class="videowrap">
+              <video id="video" controls preload="metadata" playsinline></video>
+              <div class="overlaylayer" id="overlayLayer"></div>
+              <div class="cropbox" id="cropBox" hidden></div>
+            </div>
+          </div>
 
-  <div class="reviewgrid">
+          <div class="playbar">
+            <button id="playBtn" class="primary">Play result</button>
+            <span class="time" id="timeLabel">0:00 / 0:00</span>
+            <span class="flex"></span>
+            <label class="check"><input type="checkbox" id="showOriginal"> Play original</label>
+            <label class="speedwrap">Speed
+              <select id="speedPick" aria-label="Playback speed"></select>
+            </label>
+          </div>
 
-    <div class="col-main">
-      <div class="card player">
-        <div class="videowrap">
-          <video id="video" controls preload="metadata" playsinline></video>
-          <div class="overlaylayer" id="overlayLayer"></div>
-          <div class="cropbox" id="cropBox" hidden></div>
+          <div class="mine" id="mineWrap" hidden>
+            <span class="minelabel">Your edits</span>
+            <div class="minechips" id="mineList"></div>
+            <button class="small ghost" id="mineClear">Clear all</button>
+          </div>
+
+          <p class="hint" id="previewNote">
+            This plays the original file and skips the cuts, so nothing is rendered
+            to preview. Seam crossfades are approximated here and will be slightly
+            smoother in the export.
+            <br><strong>Your own cuts:</strong> drag across the timeline below to
+            pick a range, or press <kbd>I</kbd> and <kbd>O</kbd> while the video
+            plays to mark its start and end. Then <em>Cut this out</em> to remove
+            it, or <em>Keep this</em> to stop Softcut touching it.
+          </p>
+        </div>
+      </div>
+
+      <div class="colresizer" id="colResizer" title="Drag to resize"></div>
+
+      <!-- TOOLS (the tabs themselves are the title bar) -->
+      <div class="panel cell-tools" id="toolsPanel">
+        <div class="ptitle ptitle-tabs" id="toolsTitle">
+          <div class="ptabs ptabs-title" id="toolsTabs">
+            <button class="on" data-tab="general">General</button>
+            <button data-tab="suggested">Clips</button>
+            <button data-tab="captions">Captions</button>
+            <button data-tab="overlays">Overlays</button>
+            <button data-tab="transcript">Transcript</button>
+            <button data-tab="aspect">Aspect ratio</button>
+          </div>
+          <span class="collapsedlabel">Tools</span>
         </div>
 
-        <div class="timeline" id="timeline" title="Click to jump · drag across to pick a range">
-          <div class="tl-fill" id="tlFill"></div>
-          <div class="tl-keeps" id="tlKeeps"></div>
-          <div class="tl-cuts" id="tlCuts"></div>
-          <div class="tl-keys" id="tlKeys"></div>
-          <div class="tl-sel" id="tlSel" hidden></div>
-          <div class="tl-head" id="tlHead"></div>
+        <div class="panelbody">
+
+          <div class="tabpane on" data-pane="general">
+            <div class="field">
+              <label>How aggressive</label>
+              <div class="segmented small" id="aggroTabs">
+                <button data-aggro="light">Light</button>
+                <button data-aggro="balanced" class="on">Balanced</button>
+                <button data-aggro="tight">Tight</button>
+              </div>
+            </div>
+            <div class="toggles" id="toggles">
+              <label class="check"><input type="checkbox" data-opt="cut_phrase_repeats" checked> Repeated phrases &amp; false starts</label>
+              <label class="check"><input type="checkbox" data-opt="cut_repeats" checked> Repeated words</label>
+              <label class="check"><input type="checkbox" data-opt="cut_stutters" checked> Stutters</label>
+              <label class="check"><input type="checkbox" data-opt="cut_fillers" checked> Filler words</label>
+              <label class="check"><input type="checkbox" data-opt="trim_edges" checked> Silence at the start and end</label>
+              <label class="check"><input type="checkbox" data-opt="trim_dead_air"> Trim dead air</label>
+              <div class="sub" id="pauseSub">
+                <label>Shorten pauses longer than <output id="pauseThreshOut">0.7s</output></label>
+                <input type="range" id="pauseThresh" min="300" max="2000" step="50" value="700">
+                <label>…down to <output id="pauseFloorOut">0.35s</output></label>
+                <input type="range" id="pauseFloor" min="120" max="800" step="10" value="350">
+              </div>
+              <label class="check"><input type="checkbox" data-opt="cut_breaths"> Audible breaths</label>
+              <label class="check"><input type="checkbox" data-opt="flag_mumbles" checked> Flag mumbled words</label>
+            </div>
+          </div>
+
+          <div class="tabpane" data-pane="suggested">
+            <div class="row" style="justify-content:space-between;margin-bottom:8px">
+              <span class="muted small" id="clipsNote">One clip to start: the whole recording.</span>
+              <span class="row">
+                <button class="small" id="suggestBtn">Find the best bits</button>
+                <button class="small ghost" id="addClipBtn">Add clip</button>
+              </span>
+            </div>
+            <div id="clipList" class="cliprow"></div>
+
+            <div class="row" style="justify-content:space-between;margin:14px 0 10px">
+              <span class="muted small" id="cardCount"></span>
+              <span class="row">
+                <button class="small" id="aiReviewBtn">Check with AI</button>
+                <span class="muted small" id="aiNote"></span>
+              </span>
+            </div>
+            <div id="groups" class="groups"></div>
+          </div>
+
+          <div class="tabpane" data-pane="captions">
+            <div class="field">
+              <label class="check"><input type="checkbox" id="capOn"> Burn in captions</label>
+              <div id="capWrap" class="sub" hidden>
+                <div class="segmented small" id="capPresets"></div>
+                <p class="hint" id="capNote"></p>
+                <label>Where they sit</label>
+                <div class="segmented small" id="capPos"></div>
+                <label>Size <output id="capSizeOut">100%</output></label>
+                <input type="range" id="capSize" min="60" max="160" step="5" value="100">
+                <label class="check"><input type="checkbox" id="capUpper"> Uppercase</label>
+              </div>
+              <p class="hint">Caption text comes from automatic transcription, so
+                read it in the Transcript tab before burning it in — names,
+                jargon and numbers are where it slips. A matching .srt is always
+                written next to the video either way, and that one you can fix in
+                any text editor.</p>
+            </div>
+          </div>
+
+          <div class="tabpane" data-pane="overlays">
+            <div class="row" style="margin-bottom:8px">
+              <button class="small" id="ovFind">Find the questions</button>
+              <button class="small ghost" id="ovAdd">Add</button>
+              <span class="muted small" id="ovNote">Nothing on screen yet.</span>
+            </div>
+            <div class="ovkinds" id="ovKinds" hidden></div>
+            <div id="ovWarn" class="ovwarn" hidden></div>
+            <div id="ovList" class="ovlist"></div>
+            <p class="hint" id="ovHint">
+              A <strong>question card</strong> fills the frame, so you are not
+              visible while it is up — the sound carries on underneath. Everything
+              else sits in a corner over the picture. Select a stretch on the
+              timeline first and <em>Add</em> uses it.
+            </p>
+          </div>
+
+          <div class="tabpane" data-pane="transcript">
+            <div class="row" style="justify-content:space-between;margin-bottom:8px">
+              <span class="muted small" id="transcriptHint">Click any word to jump there.</span>
+              <button class="small" id="fixToggle">Fix text</button>
+            </div>
+            <div id="fixPanel" class="fixpanel" hidden>
+              <p class="hint" style="margin-top:0">
+                Click a word to correct it. Enter saves, Escape cancels. Clearing a
+                word removes it from the transcript and captions — it does not cut
+                the audio.
+              </p>
+              <div class="row">
+                <input id="findWord" type="text" placeholder="Replace every…" autocomplete="off">
+                <input id="replaceWord" type="text" placeholder="…with this" autocomplete="off">
+                <button id="replaceGo">Replace all</button>
+              </div>
+              <p class="hint" id="replaceHint">
+                Recognition errors repeat: fixing one spelling here fixes every
+                instance of it.
+              </p>
+            </div>
+            <div id="transcript" class="transcript"></div>
+          </div>
+
+          <div class="tabpane" data-pane="aspect">
+            <div class="field">
+              <label>Shape</label>
+              <span class="muted small" id="frameNote"></span>
+              <div class="segmented small" id="aspectTabs"></div>
+              <label style="margin-top:var(--s-3)">Also export</label>
+              <div class="alsorow" id="alsoTabs"></div>
+              <p class="hint" id="alsoNote">
+                One render, one file per shape. Overlays and captions are laid out
+                again for each one, not scaled, so a headline stays readable
+                whichever way round it is.
+              </p>
+              <div id="nudgeWrap" class="sub" hidden>
+                <label><span id="nudgeWhat">Nudge the crop</span>
+                  <output id="nudgeOut">centre</output></label>
+                <input type="range" id="nudge" min="-100" max="100" step="2" value="0">
+
+                <div class="kf">
+                  <div class="kf-head">
+                    <button class="small" id="kfAdd">Add a keyframe here</button>
+                    <span class="flex"></span>
+                    <button class="small ghost" id="kfClear" hidden>Remove all</button>
+                  </div>
+                  <div class="kf-chips" id="kfChips"></div>
+                  <p class="hint" id="kfNote"></p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+
+    <div class="rowresizer" id="rowResizer" title="Drag to resize"></div>
+
+    <!-- TIMELINE -->
+    <div class="panel cell-timeline" id="timelinePanel">
+      <div class="ptitle">
+        <h3>Timeline</h3>
+        <div class="ptools">
+          <span class="ptool" style="cursor:default" title="Zoom">🔍</span>
+          <input type="range" class="zoomrange" id="tlZoom" min="1" max="6" step="0.5" value="1">
+        </div>
+      </div>
+      <div class="panelbody">
+        <div class="tl-scroll" id="tlScroll">
+          <div class="tl-inner" id="tlInner">
+            <div class="timeline" id="timeline" title="Click to jump · drag across to pick a range">
+              <div class="tl-fill" id="tlFill"></div>
+              <div class="tl-keeps" id="tlKeeps"></div>
+              <div class="tl-cuts" id="tlCuts"></div>
+              <div class="tl-keys" id="tlKeys"></div>
+              <div class="tl-sel" id="tlSel" hidden></div>
+              <div class="tl-head" id="tlHead"></div>
+            </div>
+          </div>
         </div>
 
         <div class="selbar" id="selBar" hidden>
@@ -170,272 +380,100 @@
           <button class="small ghost" id="selClear">Clear</button>
         </div>
 
-        <div class="playbar">
-          <button id="playBtn" class="primary">Play result</button>
-          <span class="time" id="timeLabel">0:00 / 0:00</span>
-          <span class="flex"></span>
-          <label class="check"><input type="checkbox" id="showOriginal"> Play original</label>
-          <label class="speedwrap">Speed
-            <select id="speedPick" aria-label="Playback speed"></select>
-          </label>
-        </div>
-
-        <div class="mine" id="mineWrap" hidden>
-          <span class="minelabel">Your edits</span>
-          <div class="minechips" id="mineList"></div>
-          <button class="small ghost" id="mineClear">Clear all</button>
-        </div>
-
-        <p class="hint" id="previewNote">
-          This plays the original file and skips the cuts, so nothing is rendered
-          to preview. Seam crossfades are approximated here and will be slightly
-          smoother in the export.
-          <br><strong>Your own cuts:</strong> drag across the bar above to pick a
-          range, or press <kbd>I</kbd> and <kbd>O</kbd> while the video plays to
-          mark its start and end. Then <em>Cut this out</em> to remove it, or
-          <em>Keep this</em> to stop Softcut touching it.
-        </p>
-      </div>
-
-      <div class="card">
-        <div class="cardhead">
-          <h3>Look</h3>
-          <span class="muted small" id="frameNote"></span>
-        </div>
-
-        <div class="field">
-          <label>Shape</label>
-          <div class="segmented small" id="aspectTabs"></div>
-          <label style="margin-top:var(--s-3)">Also export</label>
-          <div class="alsorow" id="alsoTabs"></div>
-          <p class="hint" id="alsoNote">
-            One render, one file per shape. Overlays and captions are laid out
-            again for each one, not scaled, so a headline stays readable
-            whichever way round it is.
-          </p>
-          <div id="nudgeWrap" class="sub" hidden>
-            <label><span id="nudgeWhat">Nudge the crop</span>
-              <output id="nudgeOut">centre</output></label>
-            <input type="range" id="nudge" min="-100" max="100" step="2" value="0">
-
-            <div class="kf">
-              <div class="kf-head">
-                <button class="small" id="kfAdd">Add a keyframe here</button>
-                <span class="flex"></span>
-                <button class="small ghost" id="kfClear" hidden>Remove all</button>
-              </div>
-              <div class="kf-chips" id="kfChips"></div>
-              <p class="hint" id="kfNote"></p>
-            </div>
-          </div>
-        </div>
-
-        <div class="field">
-          <label class="check"><input type="checkbox" id="capOn"> Burn in captions</label>
-          <div id="capWrap" class="sub" hidden>
-            <div class="segmented small" id="capPresets"></div>
-            <p class="hint" id="capNote"></p>
-            <label>Where they sit</label>
-            <div class="segmented small" id="capPos"></div>
-            <label>Size <output id="capSizeOut">100%</output></label>
-            <input type="range" id="capSize" min="60" max="160" step="5" value="100">
-            <label class="check"><input type="checkbox" id="capUpper"> Uppercase</label>
-          </div>
-          <p class="hint">Caption text comes from automatic transcription, so
-            read it in the transcript below before burning it in — names,
-            jargon and numbers are where it slips. A matching .srt is always
-            written next to the video either way, and that one you can fix in
-            any text editor.</p>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="cardhead">
-          <h3>Overlays</h3>
-          <span class="muted small" id="ovNote">Nothing on screen yet.</span>
-          <span class="bulk">
-            <button class="small" id="ovFind">Find the questions</button>
-            <button class="small ghost" id="ovAdd">Add</button>
-          </span>
-        </div>
-
-        <div class="ovkinds" id="ovKinds" hidden></div>
-        <div id="ovWarn" class="ovwarn" hidden></div>
-        <div id="ovList" class="ovlist"></div>
-
-        <p class="hint" id="ovHint">
-          A <strong>question card</strong> fills the frame, so you are not
-          visible while it is up — the sound carries on underneath. Everything
-          else sits in a corner over the picture. Select a stretch on the
-          timeline first and <em>Add</em> uses it.
-        </p>
-      </div>
-
-      <div class="card">
-        <div class="cardhead">
-          <h3>Music</h3>
-          <span class="muted small" id="musicNote">None</span>
-          <span class="bulk">
-            <label class="check"><input type="checkbox" id="musHear" checked>
-              Hear it in the preview</label>
-          </span>
-        </div>
-
-        <div class="row">
-          <select id="musicPick"></select>
-          <label class="filebtn" for="musicFile">Add a track</label>
-          <input id="musicFile" type="file" accept="audio/*" hidden>
-        </div>
-        <div class="row" style="margin-top:8px">
-          <input id="musicPath" type="text" placeholder="…or the full path to a track on this PC">
-          <button class="small" id="musicPathGo">Use</button>
-        </div>
-        <p class="hint">Adding a track copies it into Softcut's library. A path
-          is read in place, so a big library stays where it is.</p>
-
-        <div id="musicWrap" hidden>
-          <div class="field">
-            <label>Volume <output id="musVolOut">−20 dB</output></label>
-            <input type="range" id="musVol" min="-40" max="0" step="1" value="-20">
+        <div class="card" style="margin-top:var(--s-3)">
+          <div class="cardhead">
+            <h3>Music</h3>
+            <span class="muted small" id="musicNote">None</span>
+            <span class="bulk">
+              <label class="check"><input type="checkbox" id="musHear" checked>
+                Hear it in the preview</label>
+            </span>
           </div>
 
-          <div class="field">
-            <label>How hard it dips under your voice</label>
-            <div class="segmented small" id="musDuck"></div>
-            <p class="hint" id="musDuckNote"></p>
-            <p class="hint">Those decibel figures are measured from the real
-              render, not estimated, and the preview below copies them. What it
-              cannot copy is the exact shape of the compressor, so treat the
-              preview as the way to find the right setting rather than as the
-              finished mix.</p>
-          </div>
-
-          <div class="field">
-            <label>Fade in <output id="musFiOut">1.5s</output> ·
-                   Fade out <output id="musFoOut">2.0s</output></label>
-            <div class="row">
-              <input type="range" id="musFi" min="0" max="80" step="1" value="15">
-              <input type="range" id="musFo" min="0" max="80" step="1" value="20">
-            </div>
-          </div>
-
-          <div class="field">
-            <label>Where it plays <output id="musWinOut">start to end</output></label>
-            <div class="mlane" id="musLane"
-                 title="Drag the middle to move it, the ends to trim it">
-              <div class="ml-block" id="musBlock">
-                <i class="ml-h" data-grab="l"></i>
-                <span class="ml-name" id="musBlockName"></span>
-                <i class="ml-h" data-grab="r"></i>
-              </div>
-              <div class="ml-head" id="musHead"></div>
-            </div>
-            <div class="ml-scale">
-              <span>0:00</span>
-              <span class="muted small">the finished clip</span>
-              <span id="musLaneEnd">0:00</span>
-            </div>
-          </div>
-
-          <div class="field">
-            <label>Start this far into the track
-                   <output id="musTrackInOut">0.0s</output></label>
-            <input type="range" id="musTrackIn" min="0" max="600" step="1" value="0">
-          </div>
-
-          <div class="field">
-            <label>If the track is shorter than the clip</label>
-            <div class="segmented small" id="musFit">
-              <button data-fit="loop" class="on">Loop it</button>
-              <button data-fit="trim">Let it end</button>
-            </div>
-          </div>
-
-          <button class="small ghost" id="musClear">Remove music</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="cardhead">
-          <h3>Transcript</h3>
-          <span class="muted small" id="transcriptHint">Click any word to jump there.</span>
-          <span class="bulk">
-            <button class="small" id="fixToggle">Fix text</button>
-          </span>
-        </div>
-
-        <div id="fixPanel" class="fixpanel" hidden>
-          <p class="hint" style="margin-top:0">
-            Click a word to correct it. Enter saves, Escape cancels. Clearing a
-            word removes it from the transcript and captions — it does not cut
-            the audio.
-          </p>
           <div class="row">
-            <input id="findWord" type="text" placeholder="Replace every…" autocomplete="off">
-            <input id="replaceWord" type="text" placeholder="…with this" autocomplete="off">
-            <button id="replaceGo">Replace all</button>
+            <select id="musicPick"></select>
+            <label class="filebtn" for="musicFile">Add a track</label>
+            <input id="musicFile" type="file" accept="audio/*" hidden>
           </div>
-          <p class="hint" id="replaceHint">
-            Recognition errors repeat: fixing one spelling here fixes every
-            instance of it.
-          </p>
-        </div>
+          <div class="row" style="margin-top:8px">
+            <input id="musicPath" type="text" placeholder="…or the full path to a track on this PC">
+            <button class="small" id="musicPathGo">Use</button>
+          </div>
+          <p class="hint">Adding a track copies it into Softcut's library. A path
+            is read in place, so a big library stays where it is.</p>
 
-        <div id="transcript" class="transcript"></div>
+          <div id="musicWrap" hidden>
+            <div class="field">
+              <label>Volume <output id="musVolOut">−20 dB</output></label>
+              <input type="range" id="musVol" min="-40" max="0" step="1" value="-20">
+            </div>
+
+            <div class="field">
+              <label>How hard it dips under your voice</label>
+              <div class="segmented small" id="musDuck"></div>
+              <p class="hint" id="musDuckNote"></p>
+              <p class="hint">Those decibel figures are measured from the real
+                render, not estimated, and the preview below copies them. What it
+                cannot copy is the exact shape of the compressor, so treat the
+                preview as the way to find the right setting rather than as the
+                finished mix.</p>
+            </div>
+
+            <div class="field">
+              <label>Fade in <output id="musFiOut">1.5s</output> ·
+                     Fade out <output id="musFoOut">2.0s</output></label>
+              <div class="row">
+                <input type="range" id="musFi" min="0" max="80" step="1" value="15">
+                <input type="range" id="musFo" min="0" max="80" step="1" value="20">
+              </div>
+            </div>
+
+            <div class="field">
+              <label>Where it plays <output id="musWinOut">start to end</output></label>
+              <div class="mlane" id="musLane"
+                   title="Drag the middle to move it, the ends to trim it">
+                <div class="ml-block" id="musBlock">
+                  <i class="ml-h" data-grab="l"></i>
+                  <span class="ml-name" id="musBlockName"></span>
+                  <i class="ml-h" data-grab="r"></i>
+                </div>
+                <div class="ml-head" id="musHead"></div>
+              </div>
+              <div class="ml-scale">
+                <span>0:00</span>
+                <span class="muted small">the finished clip</span>
+                <span id="musLaneEnd">0:00</span>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>Start this far into the track
+                     <output id="musTrackInOut">0.0s</output></label>
+              <input type="range" id="musTrackIn" min="0" max="600" step="1" value="0">
+            </div>
+
+            <div class="field">
+              <label>If the track is shorter than the clip</label>
+              <div class="segmented small" id="musFit">
+                <button data-fit="loop" class="on">Loop it</button>
+                <button data-fit="trim">Let it end</button>
+              </div>
+            </div>
+
+            <button class="small ghost" id="musClear">Remove music</button>
+          </div>
+        </div>
       </div>
     </div>
 
-    <aside class="col-side">
-      <div class="card">
-        <div class="cardhead"><h3>What to clean</h3></div>
-
-        <div class="field">
-          <label>How aggressive</label>
-          <div class="segmented small" id="aggroTabs">
-            <button data-aggro="light">Light</button>
-            <button data-aggro="balanced" class="on">Balanced</button>
-            <button data-aggro="tight">Tight</button>
-          </div>
-        </div>
-
-        <div class="toggles" id="toggles">
-          <label class="check"><input type="checkbox" data-opt="cut_phrase_repeats" checked> Repeated phrases &amp; false starts</label>
-          <label class="check"><input type="checkbox" data-opt="cut_repeats" checked> Repeated words</label>
-          <label class="check"><input type="checkbox" data-opt="cut_stutters" checked> Stutters</label>
-          <label class="check"><input type="checkbox" data-opt="cut_fillers" checked> Filler words</label>
-          <label class="check"><input type="checkbox" data-opt="trim_edges" checked> Silence at the start and end</label>
-          <label class="check"><input type="checkbox" data-opt="trim_dead_air"> Trim dead air</label>
-          <div class="sub" id="pauseSub">
-            <label>Shorten pauses longer than <output id="pauseThreshOut">0.7s</output></label>
-            <input type="range" id="pauseThresh" min="300" max="2000" step="50" value="700">
-            <label>…down to <output id="pauseFloorOut">0.35s</output></label>
-            <input type="range" id="pauseFloor" min="120" max="800" step="10" value="350">
-          </div>
-          <label class="check"><input type="checkbox" data-opt="cut_breaths"> Audible breaths</label>
-          <label class="check"><input type="checkbox" data-opt="flag_mumbles" checked> Flag mumbled words</label>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="cardhead">
-          <h3>Suggested cuts</h3>
-          <span class="muted small" id="cardCount"></span>
-        </div>
-        <div class="row" style="margin-bottom:10px">
-          <button class="small" id="aiReviewBtn">Check with AI</button>
-          <span class="muted small" id="aiNote"></span>
-        </div>
-        <div id="groups" class="groups"></div>
-      </div>
-    </aside>
   </div>
 
-  <div class="actionbar">
+  <div id="renderHintBar" hidden>
     <div class="muted small" id="renderHint">Approve the cuts above, then render once.</div>
-    <span class="flex"></span>
-    <button id="backBtn">Back to library</button>
-    <button id="timelineBtn" title="Write FCPXML, EDL and a cut list without rendering">Timeline only</button>
-    <button id="renderBtn" class="primary">Render</button>
+  </div>
+
+  <div class="statusbar" id="statusBar">
+    <div class="statstrip" id="statStrip"></div>
   </div>
 </section>
 
@@ -482,7 +520,7 @@
 
     <div class="settingspanel" data-panel="version">
       <div class="card">
-        <div class="cardhead"><h3>Version &amp; Publish</h3>
+        <div class="cardhead"><h3 id="versionPanelTitle">Version &amp; Publish</h3>
           <span class="muted small" id="aboutVersion"></span>
           <span class="bulk">
             <button class="ghost small" id="checkUpdate">Check for updates</button>

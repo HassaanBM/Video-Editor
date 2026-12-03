@@ -686,6 +686,27 @@ async def api_project(project_id: str, clip: str = "") -> JSONResponse:
         raise HTTPException(409, str(exc))
 
 
+@app.post("/api/project/{project_id}/rename")
+async def api_project_rename(project_id: str, payload: dict) -> JSONResponse:
+    project = _project_or_404(project_id)
+    title = str((payload or {}).get("title", "")).strip()[:90]
+    if not title:
+        raise HTTPException(400, "Enter a title.")
+    old_title = project.title
+    # A clip still carrying the video's own name (the common case: nobody
+    # has renamed it specifically) renames along with it, so the export
+    # filename — clip.title or project.title — follows the new name too.
+    # A clip someone gave its own name (e.g. "The hook") is left alone.
+    for clip in project.clip_objects():
+        if clip.title == old_title:
+            clip.title = title
+            project.put_clip(clip)
+    project.title = title
+    project.save()
+    clip_id = str((payload or {}).get("clip", "") or "")
+    return JSONResponse(_project_payload(project, project.options or None, clip_id))
+
+
 @app.post("/api/project/{project_id}/options")
 async def api_project_options(project_id: str, payload: dict) -> JSONResponse:
     project = _project_or_404(project_id)

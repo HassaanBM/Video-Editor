@@ -1,0 +1,65 @@
+name: Build macOS child app
+
+# Runs on a macos-latest GitHub-hosted runner — PyInstaller can't cross-
+# compile, so a Mac build has to actually happen on a Mac, and nothing on
+# the publisher's own Windows machine can do that.
+#
+# Triggered by the same tag push that app/publish.py's "Publish for real"
+# step makes. That step also creates the GitHub release itself, as a
+# separate, slightly later step — so this job polls for the release to
+# exist before uploading to it, rather than assuming it's already there.
+#
+# Also runnable by hand (workflow_dispatch) against any existing tag, to
+# test this workflow itself without cutting a real release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and upload to (e.g. v1.2.3)"
+        required: true
+
+jobs:
+  build-mac:
+    runs-on: macos-latest
+    steps:
+      - name: Work out which tag we're building
+        id: tag
+        run: |
+          echo "tag=${{ github.event.inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build the macOS child app
+        run: bash installer/build_mac.sh
+
+      - name: Wait for the GitHub release to exist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ steps.tag.outputs.tag }}"
+          for i in $(seq 1 20); do
+            if gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+              echo "Release $tag found."
+              exit 0
+            fi
+            echo "Release $tag not there yet (attempt $i/20) — waiting 15s..."
+            sleep 15
+          done
+          echo "Gave up waiting for release $tag to exist." >&2
+          exit 1
+
+      - name: Upload the macOS build to that release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ steps.tag.outputs.tag }}"
+          gh release upload "$tag" installer/output/*-mac.zip \
+            --repo "${{ github.repository }}" --clobber
