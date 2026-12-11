@@ -1241,7 +1241,7 @@ def test_publish() -> None:
         import app.config as config_mod
         config_mod.get_secret = lambda name: "fake-token"
         publish.get_secret = lambda name: "fake-token"
-        publish.verify_token = lambda token: {"ok": True, "login": "fake"}
+        publish.verify_token = lambda token, owner_repo="": {"ok": True, "login": "fake"}
         try:
             publish.publish_release(FakeJob(), "1.2.3", "notes", str(installer),
                                     dry_run=False)
@@ -1291,7 +1291,7 @@ def test_publish() -> None:
         # publish, which is exactly what sent a dead token's 401 past Preview
         # and into a publish that had already pushed a tag.
         publish.get_secret = lambda name: "fake-token"
-        publish.verify_token = lambda token: {"ok": False, "error": "bad credentials"}
+        publish.verify_token = lambda token, owner_repo="": {"ok": False, "error": "bad credentials"}
         try:
             publish.publish_release(FakeJob(), "1.2.3", "notes", str(installer),
                                     dry_run=True)
@@ -1305,7 +1305,7 @@ def test_publish() -> None:
         # rolled back so the SAME version can be retried instead of being
         # forced to burn a new version number on a publish that never
         # actually happened.
-        publish.verify_token = lambda token: {"ok": True, "login": "fake"}
+        publish.verify_token = lambda token, owner_repo="": {"ok": True, "login": "fake"}
         git_calls: list[list[str]] = []
 
         def fake_run_git(args, timeout=20.0):
@@ -1350,6 +1350,44 @@ def test_publish() -> None:
 
     check("a bad GitHub token is reported, not crashed on",
           publish.verify_token("not-a-real-token")["ok"] is False)
+
+    # A token can authenticate fine (passes the /user check) and still be
+    # unable to create a release — GitHub answers that with a 403 on the
+    # release itself, not on login. Mock the HTTP layer so this is checked
+    # without a real token that happens to be in that exact state.
+    import json as _json
+    import urllib.request as _urlreq
+
+    class _FakeResponse:
+        def __init__(self, payload: dict):
+            self._body = _json.dumps(payload).encode("utf-8")
+        def read(self):
+            return self._body
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+
+    def _fake_urlopen(repo_payload):
+        def opener(req, timeout=10):
+            if req.full_url.endswith("/user"):
+                return _FakeResponse({"login": "me"})
+            return _FakeResponse(repo_payload)
+        return opener
+
+    real_urlopen = _urlreq.urlopen
+    try:
+        _urlreq.urlopen = _fake_urlopen({"permissions": {"push": False}})
+        result = publish.verify_token("tok", "me/repo")
+        check("a token that authenticates but can't push is caught",
+              not result["ok"] and "cannot push" in result["error"], result)
+
+        _urlreq.urlopen = _fake_urlopen({"permissions": {"push": True}})
+        result = publish.verify_token("tok", "me/repo")
+        check("a token with push access on the repo passes",
+              result["ok"], result)
+    finally:
+        _urlreq.urlopen = real_urlopen
 
 
 def test_job_logging() -> None:

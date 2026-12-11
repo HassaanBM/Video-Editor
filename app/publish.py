@@ -146,12 +146,17 @@ def set_token(token: str) -> None:
     save_secret(GITHUB_SECRET, token.strip())
 
 
-def verify_token(token: str) -> dict:
+def verify_token(token: str, owner_repo: str = "") -> dict:
     """A cheap call that proves a token actually works, before it is saved.
 
-    Hits GitHub's own "who am I" endpoint rather than anything repo-specific,
-    so this says something useful even before the token's permissions on
-    this particular repository have been checked.
+    Hits GitHub's own "who am I" endpoint first, so this says something
+    useful even before any repository is involved. When `owner_repo` is
+    given, it goes one step further and checks push access on that specific
+    repo — a token can authenticate fine and still be refused (403) when it
+    comes to actually creating a release, if it was never granted write
+    access to this repository in the first place. That second case used to
+    only surface after a tag had already been pushed; catching it here means
+    Preview can say so up front instead.
     """
     req = urllib.request.Request(
         f"{GITHUB_API}/user",
@@ -161,12 +166,41 @@ def verify_token(token: str) -> dict:
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        return {"ok": True, "login": data.get("login", "")}
+        login = data.get("login", "")
     except urllib.error.HTTPError as exc:
         reason = "the token is invalid or has expired" if exc.code in (401, 403) else f"GitHub returned {exc.code}"
         return {"ok": False, "error": reason}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
+
+    if owner_repo:
+        repo_req = urllib.request.Request(
+            f"{GITHUB_API}/repos/{owner_repo}",
+            headers={"Authorization": f"Bearer {token}",
+                     "Accept": "application/vnd.github+json", "User-Agent": USER_AGENT},
+        )
+        try:
+            with urllib.request.urlopen(repo_req, timeout=10) as resp:
+                repo_data = json.loads(resp.read().decode("utf-8"))
+            if not (repo_data.get("permissions") or {}).get("push"):
+                return {"ok": False, "login": login, "error": (
+                    f"authenticated as {login}, but this token cannot push to "
+                    f"{owner_repo} — a classic token needs the 'repo' scope; a "
+                    "fine-grained one needs 'Contents: Read and write' on this "
+                    "repository specifically."
+                )}
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return {"ok": False, "login": login, "error": (
+                    f"this token can't see {owner_repo} at all — a fine-grained "
+                    "token has to be scoped to this specific repository."
+                )}
+            # Any other failure here (rate limit, a 5xx) isn't a definite
+            # "no" — the /user check already passed, so don't block on it.
+        except Exception:
+            pass
+
+    return {"ok": True, "login": login}
 
 
 # ------------------------------------------------------------------ build ---
@@ -332,7 +366,7 @@ def publish_release(
     # publish, including a dead token — otherwise "Preview OK" is a lie, and
     # the failure only shows up later, after the tag has already been pushed
     # (see the rollback below for why that's the expensive way to find out).
-    check = verify_token(token)
+    check = verify_token(token, status["owner_repo"])
     if not check["ok"]:
         raise PublishError(f"GitHub token check failed: {check['error']}")
 

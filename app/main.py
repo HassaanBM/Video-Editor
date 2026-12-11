@@ -368,7 +368,8 @@ async def api_publish_token(payload: dict) -> JSONResponse:
     token = str((payload or {}).get("token", "")).strip()
     if not token:
         raise HTTPException(400, "Paste a token first.")
-    result = publish.verify_token(token)
+    owner_repo = publish.git_status().get("owner_repo", "")
+    result = publish.verify_token(token, owner_repo)
     if result.get("ok"):
         publish.set_token(token)
     return JSONResponse(result)
