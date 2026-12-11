@@ -284,6 +284,12 @@ button:hover:not(:disabled) {
 button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { opacity: .45; cursor: not-allowed; }
 
+.publishsteps button b {
+  display: inline-grid; place-items: center; width: 16px; height: 16px;
+  margin-right: 4px; border-radius: 50%; background: color-mix(in srgb, currentColor 22%, transparent);
+  font-size: var(--t-xs); font-weight: var(--w-bold); vertical-align: -2px;
+}
+
 button:focus-visible, input:focus-visible, select:focus-visible,
 a:focus-visible, .filebtn:focus-within, [tabindex]:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
@@ -412,6 +418,31 @@ output { color: var(--ink-2); font-variant-numeric: tabular-nums; font-weight: v
 .cardhead > :last-child:not(h3) { margin-left: auto; }
 .cardhead .bulk { margin-left: auto; display: flex; gap: var(--s-1); }
 
+/* A native <details>/<summary> accordion — no JS needed, and it comes with
+   keyboard and screen-reader support for free. */
+.card.accordion { padding: var(--s-3) var(--s-4); }
+.card.accordion[open] { padding-bottom: var(--s-4); }
+.card.accordion summary {
+  display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap;
+  cursor: pointer; list-style: none; padding: var(--s-1) 0;
+}
+.card.accordion summary::-webkit-details-marker { display: none; }
+.card.accordion summary h3 { margin: 0; }
+.card.accordion summary::before {
+  content: '▸'; color: var(--muted); font-size: var(--t-sm); transition: transform .15s;
+}
+.card.accordion[open] summary::before { transform: rotate(90deg); }
+.card.accordion summary .muted { margin-left: auto; }
+.card.accordion > :not(summary) { margin-top: var(--s-3); }
+
+.linkbtn {
+  display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
+  font: var(--w-medium) var(--t-sm)/1.4 inherit; color: var(--ink);
+  background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-sm);
+  padding: 9px 15px; transition: background .13s, border-color .13s;
+}
+.linkbtn:hover { background: var(--hover-surface); border-color: var(--hover-line); }
+
 .add .addpane { display: none; margin-top: var(--s-3); }
 .add .addpane.on { display: block; }
 .add label {
@@ -424,7 +455,28 @@ output { color: var(--ink-2); font-variant-numeric: tabular-nums; font-weight: v
   font-weight: var(--w-bold); text-transform: uppercase; letter-spacing: .12em;
 }
 
+.libtoolbar {
+  display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap;
+  margin: var(--s-5) 0 var(--s-3);
+}
+.libtoolbar .sectiontitle { margin: 0; flex: none; }
+.libtoolbar #libSearch { flex: 1 1 200px; min-width: 160px; }
+.libtoolbar select { width: auto; flex: none; }
+
 .grid { display: grid; gap: var(--s-3); grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); }
+
+/* Right-click context menu on a project card. */
+.ctxmenu {
+  position: fixed; z-index: 200; min-width: 170px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm);
+  box-shadow: var(--shadow-lg); padding: 6px;
+}
+.ctxmenu button {
+  width: 100%; text-align: left; border: 0; background: transparent; cursor: pointer;
+  padding: var(--s-2); border-radius: 7px; font-size: var(--t-sm); color: var(--ink);
+}
+.ctxmenu button:hover { background: var(--raised); }
+.ctxmenu button.danger:hover { background: color-mix(in srgb, var(--danger) 12%, var(--raised)); }
 
 .pcard {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--r);
@@ -1081,10 +1133,21 @@ input.wordedit {
 }
 .notifrow:last-child { border-bottom: 0; }
 .notifrow:hover { background: var(--hover-surface); border-radius: 6px; }
-.notifrow.bad .notiftitle { color: var(--danger); }
-.notiftitle { font-weight: var(--w-semi); font-size: var(--t-sm); }
-.notiftext { margin-top: 1px; }
+.notifrow.bad .notiftitle, .notifrow.error .notiftitle { color: var(--danger); }
+.notifrow.warn .notiftitle { color: var(--warn); }
+.notifrow.ok .notiftitle { color: var(--keep); }
+.notiftitle { font-weight: var(--w-semi); font-size: var(--t-sm); display: flex; align-items: center; gap: var(--s-2); }
+.notiftext { margin-top: 1px; white-space: pre-wrap; }
 .notiftime { margin-top: 2px; }
+.notifkindtag {
+  font-size: var(--t-xs); font-weight: var(--w-bold); text-transform: uppercase;
+  letter-spacing: .04em; padding: 1px 7px; border-radius: 999px; background: var(--raised); color: var(--muted);
+}
+.notifrow.error .notifkindtag, .notifrow.bad .notifkindtag {
+  color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.notifrow.warn .notifkindtag { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.notifrow.ok .notifkindtag { color: var(--keep); background: color-mix(in srgb, var(--keep) 14%, transparent); }
 
 /* ───────────────────────────────────────────────────────────── alerts ─── */
 

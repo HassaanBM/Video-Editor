@@ -126,13 +126,36 @@
     </div>
   </div>
 
-  <h2 class="sectiontitle">Your videos</h2>
+  <div class="libtoolbar">
+    <h2 class="sectiontitle">Your videos</h2>
+    <input id="libSearch" type="text" placeholder="Search by title…" autocomplete="off">
+    <select id="libFilter">
+      <option value="all">All</option>
+      <option value="missing">Missing source</option>
+      <option value="rendered">Already rendered</option>
+    </select>
+    <select id="libSort">
+      <option value="newest">Newest first</option>
+      <option value="oldest">Oldest first</option>
+      <option value="name">Name A–Z</option>
+      <option value="duration">Longest first</option>
+      <option value="words">Most words</option>
+    </select>
+  </div>
   <div id="projectList" class="grid"></div>
   <p class="empty" id="libraryEmpty">
     Nothing here yet. Paste a link or point at a recording above, and Softcut
     will listen to it and come back with the cuts it would make.
   </p>
+  <p class="empty" id="libraryNoMatch" hidden>No videos match that search or filter.</p>
 </section>
+
+<div class="ctxmenu" id="pcardMenu" hidden>
+  <button data-act="open">Open</button>
+  <button data-act="opentab">Open in new tab</button>
+  <button data-act="rename">Rename</button>
+  <button data-act="remove" class="danger">Remove</button>
+</div>
 
 <!-- ────────────────────────────────────────────────── Review ───────────── -->
 <section id="screen-review" class="screen">
@@ -491,6 +514,7 @@
     <button data-sec="schedule">Scheduled jobs</button>
     <button data-sec="storage">Storage</button>
     <button data-sec="jobs">Recent jobs</button>
+    <button data-sec="notifications">Notifications</button>
     <button data-sec="appearance">Appearance</button>
     <button data-sec="shortcut">Desktop shortcut</button>
     <button data-sec="brand" id="navBrand" class="parent-only">Brand</button>
@@ -567,22 +591,32 @@
               placeholder="What changed in this version? Shown to anyone whose app finds this update."></textarea>
           </div>
 
-          <div class="row">
-            <button class="primary" id="publishBuild">Build installer</button>
-            <span class="muted small" id="publishInstallerNote"></span>
+          <div class="row publishsteps">
+            <button class="primary" id="publishBuild"><b>1</b> Build installer</button>
+            <button id="publishPreview"><b>2</b> Preview publish</button>
+            <button class="primary" id="publishGo" disabled title="Run a successful Preview publish first"><b>3</b> Publish for real</button>
           </div>
-
-          <div class="row" style="margin-top:var(--s-2)">
-            <button id="publishPreview">Preview publish</button>
-            <button class="primary" id="publishGo" hidden>Publish for real</button>
-          </div>
-          <p class="hint">"Preview" checks everything — the tag, the token, the
-            installer — and reports exactly what would happen, without tagging,
-            pushing, or creating anything. Nothing goes public until you run a
-            real publish.</p>
+          <p class="muted small" id="publishInstallerNote"></p>
+          <p class="hint">Three steps, left to right: <b>1.</b> build the installer.
+            <b>2.</b> "Preview" checks everything — the tag, the token, the
+            installer — and reports exactly what would happen, without
+            tagging, pushing, or creating anything. <b>3.</b> only unlocks
+            once a Preview has passed, and is the one step that actually
+            goes public.</p>
           <div id="publishResult" class="updatenote" hidden></div>
         </div>
       </div>
+
+      <details class="card accordion">
+        <summary><h3>Releases</h3>
+          <span class="muted small">Every version you've published, straight from GitHub.</span></summary>
+        <p class="hint">Keeping a live list here would mean fetching and
+          re-checking GitHub every time this page opens, for something GitHub
+          already does better — its own Releases page has the full history,
+          what changed in each one, and every file attached to it.</p>
+        <a class="linkbtn small" href="https://github.com/HassaanBM/Video-Editor/releases"
+           target="_blank" rel="noopener">View all releases on GitHub ↗</a>
+      </details>
     </div>
 
     <div class="settingspanel" data-panel="health">
@@ -762,6 +796,17 @@
         <div class="cardhead"><h3>Recent jobs</h3>
           <button class="ghost small" id="exportCsv">Export CSV</button></div>
         <div id="logList" class="loglist"></div>
+      </div>
+    </div>
+
+    <div class="settingspanel" data-panel="notifications">
+      <div class="card">
+        <div class="cardhead"><h3>Notifications</h3>
+          <span class="muted small">Every error, warning and finished job this session — not just the last one the bell showed.</span>
+          <button class="ghost small" id="notifClearAll">Clear all</button>
+        </div>
+        <div id="notifFullList" class="loglist"></div>
+        <p class="empty" id="notifFullEmpty">Nothing yet — errors, warnings and finished jobs will show up here, with the full detail behind each one.</p>
       </div>
     </div>
 

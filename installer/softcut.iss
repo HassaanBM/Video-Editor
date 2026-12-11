@@ -51,6 +51,16 @@ PrivilegesRequired=lowest
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 
+; Installing an update over a running Softcut.exe silently fails to replace
+; the locked file — Windows just refuses, with no clear error — which looks
+; exactly like "the update did nothing" even though most of the install
+; otherwise succeeded. Restart Manager catches this: it detects Softcut.exe
+; is open and has the user close it before continuing, instead of installing
+; around a file it can't actually touch.
+CloseApplications=yes
+CloseApplicationsFilter={#MyAppExeName}
+RestartApplications=no
+
 OutputDir=output
 OutputBaseFilename={#MyOutputName}
 SetupIconFile=softcut.ico

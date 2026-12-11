@@ -46,11 +46,23 @@ async function api(path, opts = {}) {
     init.body = JSON.stringify(init.body);
     init.headers = { 'Content-Type': 'application/json', ...(init.headers || {}) };
   }
-  const res = await fetch(path, init);
+  let res;
+  try {
+    res = await fetch(path, init);
+  } catch (err) {
+    // The bare browser message here is just "Failed to fetch" — true
+    // whether the server crashed, is mid-restart, or never started. Naming
+    // the request that actually failed turns that into something you can
+    // act on instead of a dead end.
+    throw new Error(
+      `Could not reach ${(init.method || 'GET')} ${path} (${err.message}). `
+      + "Softcut's server may be restarting or not running."
+    );
+  }
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = { detail: text }; }
-  if (!res.ok) throw new Error((data && (data.detail || data.error)) || `HTTP ${res.status}`);
+  if (!res.ok) throw new Error((data && (data.detail || data.error)) || `HTTP ${res.status} (${path})`);
   return data;
 }
 
@@ -62,9 +74,18 @@ async function api(path, opts = {}) {
 
 const alerts = new Map();
 
-function alertShow({ id, kind = 'error', title, text, actionLabel, onAction, dismissable = true }) {
+function alertShow({ id, kind = 'error', title, text, actionLabel, onAction, dismissable = true, jobId }) {
+  const already = alerts.has(id);
   alerts.set(id, { kind, title, text, actionLabel, onAction, dismissable });
   renderAlerts();
+  // Every error or warning banner also becomes a notification with the full
+  // detail text, so it is still there to read later even once the banner
+  // itself is dismissed or replaced — not just whatever toast happened to
+  // be on screen at the time. Skipped on a plain re-show of the same id
+  // (e.g. a reconnect retry) so it doesn't spam one entry per retry.
+  if (!already && (kind === 'error' || kind === 'warn')) {
+    pushNotification({ jobId, kind: kind === 'warn' ? 'warn' : 'error', title, text });
+  }
 }
 
 function alertClear(id) {
@@ -144,13 +165,19 @@ function checkReadiness() {
 }
 
 let toastTimer = 0;
-function toast(msg, bad = false) {
+function toast(msg, bad = false, { notify = true } = {}) {
   const el = $('#toast');
   el.textContent = msg;
   el.classList.toggle('bad', !!bad);
   el.classList.add('on');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('on'), bad ? 7000 : 3200);
+  // A toast is gone in seconds either way — an error one also gets a
+  // permanent trace in Notifications, so "what was that message that just
+  // flashed by" has somewhere to be answered after the fact. notify:false
+  // is for call sites that already log this same failure more fully
+  // themselves (a job's own alertShow, say) — so it isn't logged twice.
+  if (bad && notify) pushNotification({ kind: 'error', title: 'Error', text: msg });
 }
 
 function fmt(t) {
@@ -186,6 +213,7 @@ function showSettingsSection(sec) {
   $$('#settingsNav button').forEach(b => b.classList.toggle('on', b.dataset.sec === sec));
   $$('#settingsPanels .settingspanel').forEach(
     el => el.classList.toggle('on', el.dataset.panel === sec));
+  if (sec === 'notifications') renderNotifFull();
 }
 
 $('#settingsNav').onclick = e => {
@@ -304,7 +332,7 @@ $('#tlZoom').addEventListener('input', function () {
  * happened" always has somewhere concrete to point.
  */
 
-const NOTIF_CAP = 30;
+const NOTIF_CAP = 200;
 const NOTIF_FADE_MS = 5000;
 let notifFadeTimer = 0;
 let pendingLogHighlight = '';
@@ -333,21 +361,58 @@ function renderNotifList() {
     return;
   }
   S.notifications.forEach(n => {
-    const row = document.createElement('div');
-    row.className = 'notifrow' + (n.kind === 'error' ? ' bad' : '');
-    row.innerHTML = '<div class="notiftitle"></div>'
-      + '<div class="notiftext muted small"></div>'
-      + '<div class="notiftime muted small"></div>';
-    $('.notiftitle', row).textContent = n.title;
-    $('.notiftext', row).textContent = n.text || '';
-    $('.notiftime', row).textContent = relTime(n.time);
+    const row = buildNotifRow(n);
     row.onclick = () => {
       $('#bellDrop').hidden = true;
-      goToLogEntry(n.jobId);
+      goToNotification(n);
     };
     list.appendChild(row);
   });
 }
+
+function buildNotifRow(n) {
+  const row = document.createElement('div');
+  row.className = `notifrow ${n.kind || ''}` + (n.kind === 'error' ? ' bad' : '');
+  row.innerHTML = '<div class="notiftitle"><span class="notifkindtag"></span><span class="notiftitletext"></span></div>'
+    + '<div class="notiftext muted small"></div>'
+    + '<div class="notiftime muted small"></div>';
+  $('.notifkindtag', row).textContent = n.kind || 'info';
+  $('.notiftitletext', row).textContent = n.title;
+  $('.notiftext', row).textContent = n.text || '';
+  $('.notiftime', row).textContent = `${relTime(n.time)} · ${new Date(n.time).toLocaleString()}`;
+  return row;
+}
+
+// A notification tied to a job (jobId set) jumps to that job's row in
+// Recent jobs, same as before. One that is not — a plain fetch/validation
+// error, say — has no job row to jump to, so it opens the full
+// Notifications page instead, where its own full text is sitting right
+// there rather than truncated in the dropdown.
+function goToNotification(n) {
+  if (n.jobId) { goToLogEntry(n.jobId); return; }
+  showScreen('setup');
+  showSettingsSection('notifications');
+}
+
+function renderNotifFull() {
+  const list = $('#notifFullList');
+  list.innerHTML = '';
+  $('#notifFullEmpty').style.display = S.notifications.length ? 'none' : 'block';
+  S.notifications.forEach(n => {
+    const row = buildNotifRow(n);
+    row.style.cursor = n.jobId ? 'pointer' : 'default';
+    if (n.jobId) row.onclick = () => goToLogEntry(n.jobId);
+    list.appendChild(row);
+  });
+}
+
+$('#notifClearAll').onclick = () => {
+  S.notifications = [];
+  S.unread = 0;
+  renderBellBadge();
+  renderNotifList();
+  renderNotifFull();
+};
 
 function pushNotification({ jobId, kind, title, text }) {
   S.notifications.unshift({ jobId, kind, title, text, time: Date.now() });
@@ -444,11 +509,37 @@ async function loadState() {
   checkReadiness();
 }
 
+function filteredSortedProjects() {
+  const all = (S.state && S.state.projects) || [];
+  const q = ($('#libSearch').value || '').trim().toLowerCase();
+  const filter = $('#libFilter').value;
+  const sort = $('#libSort').value;
+
+  let out = all.filter(p => {
+    if (q && !(p.title || '').toLowerCase().includes(q)) return false;
+    if (filter === 'missing' && !p.missing_source) return false;
+    if (filter === 'rendered' && !p.last_output) return false;
+    return true;
+  });
+
+  const cmp = {
+    newest: (a, b) => (b.created_at || '').localeCompare(a.created_at || ''),
+    oldest: (a, b) => (a.created_at || '').localeCompare(b.created_at || ''),
+    name: (a, b) => (a.title || '').localeCompare(b.title || ''),
+    duration: (a, b) => (b.duration || 0) - (a.duration || 0),
+    words: (a, b) => (b.words || 0) - (a.words || 0),
+  }[sort] || null;
+  if (cmp) out = out.slice().sort(cmp);
+  return out;
+}
+
 function renderProjects() {
   const list = $('#projectList');
-  const projects = (S.state && S.state.projects) || [];
+  const all = (S.state && S.state.projects) || [];
+  const projects = filteredSortedProjects();
   list.innerHTML = '';
-  $('#libraryEmpty').style.display = projects.length ? 'none' : 'block';
+  $('#libraryEmpty').style.display = all.length ? 'none' : 'block';
+  $('#libraryNoMatch').hidden = !(all.length && !projects.length);
   projects.forEach(p => {
     const el = document.createElement('button');
     el.className = 'pcard';
@@ -466,9 +557,62 @@ function renderProjects() {
     img.onload = () => $('.noimg', el).replaceWith(img);
     img.onerror = () => {};
     el.onclick = () => openProject(p.id);
+    el.oncontextmenu = e => { e.preventDefault(); openPcardMenu(p, e.clientX, e.clientY); };
     list.appendChild(el);
   });
 }
+
+['libSearch', 'libFilter', 'libSort'].forEach(id => {
+  const el = $(`#${id}`);
+  el.addEventListener(id === 'libSearch' ? 'input' : 'change', renderProjects);
+});
+
+/* ───────────────────────────────────────────────── project context menu ─── */
+
+let pcardMenuTarget = null;
+function openPcardMenu(project, x, y) {
+  pcardMenuTarget = project;
+  const menu = $('#pcardMenu');
+  menu.hidden = false;
+  const w = menu.offsetWidth || 180, h = menu.offsetHeight || 160;
+  menu.style.left = `${Math.min(x, window.innerWidth - w - 4)}px`;
+  menu.style.top = `${Math.min(y, window.innerHeight - h - 4)}px`;
+}
+function closePcardMenu() { $('#pcardMenu').hidden = true; pcardMenuTarget = null; }
+document.addEventListener('click', e => {
+  if (!e.target.closest('#pcardMenu')) closePcardMenu();
+});
+document.addEventListener('contextmenu', e => {
+  if (!e.target.closest('.pcard')) closePcardMenu();
+});
+
+$('#pcardMenu').addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn || !pcardMenuTarget) return;
+  const p = pcardMenuTarget;
+  closePcardMenu();
+
+  if (btn.dataset.act === 'open') {
+    openProject(p.id);
+  } else if (btn.dataset.act === 'opentab') {
+    window.open(`${location.origin}${location.pathname}#project=${p.id}`, '_blank');
+  } else if (btn.dataset.act === 'rename') {
+    const next = prompt('Rename this video:', p.title);
+    if (!next || !next.trim() || next.trim() === p.title) return;
+    try {
+      await api(`/api/project/${p.id}/rename`, { method: 'POST', body: { title: next.trim() } });
+      toast('Renamed.');
+      loadState();
+    } catch (err) { toast(err.message, true); }
+  } else if (btn.dataset.act === 'remove') {
+    if (!confirm(`Remove "${p.title}"? This deletes the project — not the original video file.`)) return;
+    try {
+      await api(`/api/project/${p.id}`, { method: 'DELETE' });
+      toast('Removed.');
+      loadState();
+    } catch (err) { toast(err.message, true); }
+  }
+});
 
 /* ───────────────────────────────────────────────────────────── ingest ─── */
 
@@ -488,7 +632,7 @@ $('#urlGo').onclick = async () => {
     $('#urlInput').value = '';
   } catch (e) {
     alertShow({ id: 'ingest', kind: 'error', title: 'Could not add that link', text: e.message });
-    toast(e.message, true);
+    toast(e.message, true, { notify: false });
   }
 };
 
@@ -501,7 +645,7 @@ $('#pathGo').onclick = async () => {
     $('#pathInput').value = '';
   } catch (e) {
     alertShow({ id: 'ingest', kind: 'error', title: 'Could not use that file', text: e.message });
-    toast(e.message, true);
+    toast(e.message, true, { notify: false });
   }
 };
 
@@ -646,7 +790,7 @@ $('#fpUpload').onclick = () => {
       let detail = `Upload failed (HTTP ${xhr.status})`;
       try { detail = JSON.parse(xhr.responseText).detail || detail; } catch {}
       alertShow({ id: 'upload', kind: 'error', title: 'Upload failed', text: detail });
-      toast(detail, true);
+      toast(detail, true, { notify: false });
       $('#fpUpload').disabled = false;
       $('#fpUpload').textContent = 'Try again';
     }
@@ -721,6 +865,7 @@ function handleJob(job) {
     alertShow({
       id: `job-${job.id}`,
       kind: 'error',
+      jobId: job.id,
       title: `${jobLabel(job)} failed`,
       text: err,
       actionLabel: needsModel ? 'Download the model' : 'Open Setup',
@@ -735,9 +880,7 @@ function handleJob(job) {
         }
       },
     });
-    toast(err, true);
-    pushNotification({ jobId: job.id, kind: 'error',
-      title: `${jobLabel(job)} failed`, text: err });
+    toast(err, true, { notify: false });
     loadState();
     return;
   }
@@ -794,7 +937,10 @@ function handleJob(job) {
       : `Published ${r.tag}.`;
     toast(note);
     showPublishResult(r);
-    if (r.dry_run) $('#publishGo').hidden = false;
+    if (r.dry_run) {
+      $('#publishGo').disabled = false;
+      $('#publishGo').title = 'Tags, pushes, and creates a public release';
+    }
     renderPublish();
   } else if (job.kind === 'render' && job.result && job.result.output) {
     const out = job.result.output;
@@ -849,7 +995,6 @@ function connectEvents() {
         title: 'Lost contact with Softcut',
         text: 'Progress and errors will not update until it reconnects. If you closed the Softcut terminal window, start it again with run.bat.',
         actionLabel: 'Reload',
-        dismissable: false,
         onAction: () => location.reload(),
       });
     }, 5000);
@@ -3975,8 +4120,15 @@ document.getElementById('themePick').onclick = e => {
   showScreen('library');
   try { await loadState(); } catch (e) { toast(`Could not reach the app: ${e.message}`, true); }
   connectEvents();
-  let seen = null;
-  try { seen = localStorage.getItem('softcut.seen'); } catch {}
-  if (!seen) showWalkthrough();
+  // "Open in new tab" from the Library context menu lands here — a plain
+  // hash so the link is just this same page, no server route needed for it.
+  const m = /#project=([\w-]+)/.exec(location.hash);
+  if (m) {
+    openProject(m[1]);
+  } else {
+    let seen = null;
+    try { seen = localStorage.getItem('softcut.seen'); } catch {}
+    if (!seen) showWalkthrough();
+  }
   setPlayLabel();
 })();
