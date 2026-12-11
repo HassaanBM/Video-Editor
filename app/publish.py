@@ -326,8 +326,15 @@ def publish_release(
                            "has not been published before.")
 
     token = get_secret(GITHUB_SECRET)
-    if not dry_run and not token:
+    if not token:
         raise PublishError("No GitHub token saved yet — add one above first.")
+    # A Preview is supposed to catch everything that would stop a real
+    # publish, including a dead token — otherwise "Preview OK" is a lie, and
+    # the failure only shows up later, after the tag has already been pushed
+    # (see the rollback below for why that's the expensive way to find out).
+    check = verify_token(token)
+    if not check["ok"]:
+        raise PublishError(f"GitHub token check failed: {check['error']}")
 
     suffix = " (preview only — nothing below actually happens)" if dry_run else ""
     job.set_stages({"tag": 0.1, "push": 0.1, "release": 0.3, "upload": 0.5})
@@ -347,18 +354,33 @@ def publish_release(
             raise PublishError(f"Could not push the tag: {out}")
     job.stage_progress("push", 1.0, "Tag pushed" if not dry_run else "Push check passed")
 
-    job.stage_progress("release", 0.2, f"Creating the GitHub release{suffix}")
-    if dry_run:
-        release = {"html_url": f"https://github.com/{status['owner_repo']}/releases/tag/{tag}"}
-    else:
-        release = _create_release(status["owner_repo"], token, tag, tag, notes)
-    job.stage_progress("release", 1.0,
-                       "Release created" if not dry_run else "Release preview ready")
+    try:
+        job.stage_progress("release", 0.2, f"Creating the GitHub release{suffix}")
+        if dry_run:
+            release = {"html_url": f"https://github.com/{status['owner_repo']}/releases/tag/{tag}"}
+        else:
+            release = _create_release(status["owner_repo"], token, tag, tag, notes)
+        job.stage_progress("release", 1.0,
+                           "Release created" if not dry_run else "Release preview ready")
 
-    job.stage_progress("upload", 0.2, f"Uploading {installer.name}{suffix}")
-    if not dry_run:
-        _upload_asset(release["upload_url"], installer, token)
-    job.stage_progress("upload", 1.0, "Uploaded" if not dry_run else "Upload check passed")
+        job.stage_progress("upload", 0.2, f"Uploading {installer.name}{suffix}")
+        if not dry_run:
+            _upload_asset(release["upload_url"], installer, token)
+        job.stage_progress("upload", 1.0, "Uploaded" if not dry_run else "Upload check passed")
+    except PublishError as exc:
+        if not dry_run:
+            # The tag is already on GitHub by this point. Leaving it there
+            # would block every retry of this exact version with "tag already
+            # exists" even though no release ever actually went up — so roll
+            # it back before the error reaches you, meaning v1.2.3 can stay
+            # v1.2.3 instead of burning a version number on a publish that
+            # never happened.
+            _run_git(["push", "origin", "--delete", tag])
+            _run_git(["tag", "-d", tag])
+            raise PublishError(f"{exc} (the tag has been rolled back — "
+                                f"fix this and publish {tag} again, no need "
+                                "for a new version number)") from exc
+        raise
 
     return {
         "dry_run": dry_run,

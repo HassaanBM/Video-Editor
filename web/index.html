@@ -567,6 +567,18 @@
         <div class="field parent-only" id="publishWrap">
           <label>Build &amp; publish a release</label>
           <p class="hint" id="publishGitNote"></p>
+          <p class="hint"><b>A clean working tree is required</b> before step 3
+            can tag and publish — building writes the new version number into
+            the repo itself, which is normally exactly what makes it dirty.
+            Commit when that happens, same version number and all, then
+            carry on; there's no need to bump the version just to retry.</p>
+          <div class="field" id="publishDirtyHelp" hidden>
+            <label>Run this in this project's folder, then try again</label>
+            <div class="row">
+              <code class="copycmd" id="publishDirtyCmd">git add -A; git commit -m "Prep release"</code>
+              <button class="ghost small" id="publishDirtyCopy" type="button">Copy</button>
+            </div>
+          </div>
 
           <div id="publishTokenWrap" class="field" hidden>
             <label id="publishTokenLabel">GitHub token</label>

@@ -1221,9 +1221,10 @@ def test_publish() -> None:
     installer = Path(__file__).parent / "scratch" / "fake-installer.exe"
     installer.write_bytes(b"not a real installer, just big enough to exist")
 
-    real_status, real_run_git, real_tag_taken, real_get_secret = (
+    real_status, real_run_git, real_tag_taken, real_get_secret, real_verify_token = (
         publish.git_status, publish._run_git, publish._tag_taken,
         __import__("app.config", fromlist=["get_secret"]).get_secret,
+        publish.verify_token,
     )
     try:
         # A dirty tree refuses a REAL publish before git is ever touched.
@@ -1233,6 +1234,14 @@ def test_publish() -> None:
         }
         publish._run_git = boom
         publish._tag_taken = lambda tag, known: tag in known
+        # A fake, always-valid token — Preview now checks a token actually
+        # works (see publish_release), and these tests should never make a
+        # real network call or depend on whatever token this machine has
+        # saved for real.
+        import app.config as config_mod
+        config_mod.get_secret = lambda name: "fake-token"
+        publish.get_secret = lambda name: "fake-token"
+        publish.verify_token = lambda token: {"ok": True, "login": "fake"}
         try:
             publish.publish_release(FakeJob(), "1.2.3", "notes", str(installer),
                                     dry_run=False)
@@ -1267,7 +1276,6 @@ def test_publish() -> None:
             "is_repo": True, "owner_repo": "me/repo", "dirty": False,
             "dirty_files": 0, "tags": [],
         }
-        import app.config as config_mod
         config_mod.get_secret = lambda name: ""
         publish.get_secret = lambda name: ""
         try:
@@ -1277,6 +1285,51 @@ def test_publish() -> None:
         except publish.PublishError as exc:
             check("no saved token refuses a real publish",
                   "token" in str(exc).lower(), str(exc))
+
+        # Preview checks the token actually works, not just that one is
+        # saved — otherwise "Preview OK" could lie right up until the real
+        # publish, which is exactly what sent a dead token's 401 past Preview
+        # and into a publish that had already pushed a tag.
+        publish.get_secret = lambda name: "fake-token"
+        publish.verify_token = lambda token: {"ok": False, "error": "bad credentials"}
+        try:
+            publish.publish_release(FakeJob(), "1.2.3", "notes", str(installer),
+                                    dry_run=True)
+            check("a preview catches a dead token too", False)
+        except publish.PublishError as exc:
+            check("a preview catches a dead token too",
+                  "bad credentials" in str(exc), str(exc))
+
+        # If the release/upload step still fails after the tag's already
+        # pushed (network blip, a token that died mid-flow), the tag is
+        # rolled back so the SAME version can be retried instead of being
+        # forced to burn a new version number on a publish that never
+        # actually happened.
+        publish.verify_token = lambda token: {"ok": True, "login": "fake"}
+        git_calls: list[list[str]] = []
+
+        def fake_run_git(args, timeout=20.0):
+            git_calls.append(list(args))
+            return True, ""
+
+        def failing_create_release(*a, **kw):
+            raise publish.PublishError("GitHub refused the release (401): bad creds")
+
+        publish._run_git = fake_run_git
+        real_create_release = publish._create_release
+        publish._create_release = failing_create_release
+        try:
+            publish.publish_release(FakeJob(), "1.2.3", "notes", str(installer),
+                                    dry_run=False)
+            check("a failed release rolls the tag back", False)
+        except publish.PublishError as exc:
+            check("a failed release rolls the tag back",
+                  "rolled back" in str(exc), str(exc))
+            check("rollback deletes both the remote and local tag",
+                  ["push", "origin", "--delete", "v1.2.3"] in git_calls
+                  and ["tag", "-d", "v1.2.3"] in git_calls, git_calls)
+        finally:
+            publish._create_release = real_create_release
 
         # A missing installer file is refused before any of the above too.
         try:
@@ -1291,6 +1344,7 @@ def test_publish() -> None:
         publish._run_git = real_run_git
         publish._tag_taken = real_tag_taken
         publish.get_secret = real_get_secret
+        publish.verify_token = real_verify_token
         config_mod.get_secret = real_get_secret
         installer.unlink(missing_ok=True)
 

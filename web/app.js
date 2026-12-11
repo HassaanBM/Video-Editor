@@ -3805,6 +3805,7 @@ async function renderPublish() {
     ? 'No GitHub remote named "origin" was found.'
     : `${g.owner_repo} on ${g.branch}`
       + (g.dirty ? ` — ${g.dirty_files} file(s) with uncommitted changes` : ' — clean');
+  $('#publishDirtyHelp').hidden = !(g.is_repo && g.dirty);
 
   $('#publishTokenWrap').hidden = false;
   $('#publishTokenLabel').textContent = status.has_token
@@ -3862,6 +3863,13 @@ function doPublish(dryRun) {
     } catch (e) { toast(e.message, true); }
   };
 }
+$('#publishDirtyCopy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('#publishDirtyCmd').textContent);
+    toast('Copied — paste it in a terminal in this project\'s folder.');
+  } catch (e) { toast('Could not copy — select the text by hand instead.', true); }
+};
+
 $('#publishPreview').onclick = doPublish(true);
 $('#publishGo').onclick = async () => {
   if (!confirm('This tags the current commit, pushes it, and creates a '
