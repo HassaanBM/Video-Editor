@@ -6,4 +6,4 @@ against the tag of the latest GitHub release — nothing else in the app should
 hardcode a version string.
 """
 
-__version__ = "1.2.1"
+__version__ = "1.2.2"
