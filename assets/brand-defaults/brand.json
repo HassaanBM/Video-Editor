@@ -1,0 +1,14 @@
+{
+ "name": "",
+ "tagline": "",
+ "accent": "#F48D2A",
+ "accent_ink": "#101827",
+ "card_bg": "#0B1729",
+ "panel_bg": "#0B1729",
+ "panel_alpha": 1,
+ "ink": "#FFFFFF",
+ "muted": "#8A97AB",
+ "ghost": "#112139",
+ "dim": "#2B3651",
+ "font": "Poppins"
+}
