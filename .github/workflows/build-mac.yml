@@ -1,16 +1,22 @@
 name: Build macOS child app
 
-# Runs on a macos-latest GitHub-hosted runner — PyInstaller can't cross-
-# compile, so a Mac build has to actually happen on a Mac, and nothing on
-# the publisher's own Windows machine can do that.
+# Runs on GitHub-hosted Mac runners — PyInstaller can't cross-compile, so a
+# Mac build has to actually happen on a Mac, and nothing on the publisher's
+# own Windows machine can do that.
+#
+# Built twice: once on Apple Silicon, once on Intel. A PyInstaller build only
+# runs on the chip it was built on, and Softcut's dependencies (numpy,
+# sherpa-onnx) don't ship the combined "universal2" wheels a single
+# both-chips build would need.
 #
 # Triggered by the same tag push that app/publish.py's "Publish for real"
 # step makes. That step also creates the GitHub release itself, as a
 # separate, slightly later step — so this job polls for the release to
 # exist before uploading to it, rather than assuming it's already there.
 #
-# Also runnable by hand (workflow_dispatch) against any existing tag, to
-# test this workflow itself without cutting a real release.
+# Also runnable by hand (Actions tab -> this workflow -> Run workflow)
+# against an existing tag — use this to retry if GitHub never found a free
+# Mac to run on, which happens: Mac runners are often in short supply.
 on:
   push:
     tags: ["v*"]
@@ -20,25 +26,57 @@ on:
         description: "Existing tag to build and upload to (e.g. v1.2.3)"
         required: true
 
+# Uploading to a release needs write access; newer repositories give a
+# workflow's token read-only access unless it asks.
+permissions:
+  contents: write
+
 jobs:
   build-mac:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     steps:
       - name: Work out which tag we're building
         id: tag
         run: |
           echo "tag=${{ github.event.inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ steps.tag.outputs.tag }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
       - name: Build the macOS child app
         run: bash installer/build_mac.sh
+
+      # Opens the built app the same way double-clicking it in Finder does
+      # (through LaunchServices, which is what raised -10661 before), then
+      # checks it actually serves its page. A build that can't open on a
+      # real Mac fails here instead of reaching anyone.
+      - name: Launch the built app and check it answers
+        run: |
+          data="$HOME/Library/Application Support/Softcut"
+          mkdir -p "$data"
+          echo '{"open_browser": false}' > "$data/settings.json"
+          open --stdout "$PWD/launch.log" --stderr "$PWD/launch.log" dist/Softcut.app
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8777/ >/dev/null 2>&1; then
+              echo "Softcut launched and answered on port 8777."
+              pkill -f "Softcut.app/Contents/MacOS/Softcut" || true
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Softcut never answered. Its output:" >&2
+          cat launch.log >&2 || true
+          exit 1
 
       - name: Wait for the GitHub release to exist
         env:
@@ -61,5 +99,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="${{ steps.tag.outputs.tag }}"
-          gh release upload "$tag" installer/output/*-mac.zip \
+          gh release upload "$tag" installer/output/*-mac-*.zip \
             --repo "${{ github.repository }}" --clobber

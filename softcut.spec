@@ -110,15 +110,19 @@ coll = COLLECT(
 )
 
 # macOS only: wrap the onedir build as a real, double-clickable Softcut.app.
-# console=True above means double-clicking still opens a Terminal window
-# behind it — the same "nothing runs silently" promise the Windows build
-# makes, kept instead of hidden just because the platform changed.
+# Opened from Finder it has no Terminal window (console=True only matters
+# when it's started from a shell); everything shows up in the browser, which
+# is where progress and errors already live.
 if sys.platform == "darwin":
     icns = ROOT / "installer" / "softcut.icns"
+    ico = ROOT / "installer" / "softcut.ico"
+    # PyInstaller converts a non-.icns icon itself (via Pillow, already a
+    # dependency), so the Windows icon works here until a real .icns exists.
+    mac_icon = icns if icns.exists() else ico if ico.exists() else None
     app = BUNDLE(
         coll,
         name="Softcut.app",
-        icon=str(icns) if icns.exists() else None,
+        icon=str(mac_icon) if mac_icon else None,
         bundle_identifier="com.hassaanbm.softcut",
         info_plist={
             "NSHighResolutionCapable": True,
