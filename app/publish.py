@@ -111,13 +111,15 @@ def _tag_taken(tag: str, known_local_tags: list[str]) -> bool:
 
 # --------------------------------------------------------------- version ---
 
-def suggest_next_version(current: str = "") -> str:
-    """One patch release up from whatever's running now."""
+def suggest_next_version(current: str = "", tags: list[str] | tuple = ()) -> str:
+    """One patch release up from the newest version seen anywhere — the one
+    running now or any tag already published — so the suggestion is never a
+    version that's already taken."""
     current = current or CURRENT_VERSION
-    m = _VERSION_FORMAT.match(current)
-    if not m:
+    seen = [v for v in [current, *(t.lstrip("v") for t in tags)] if _VERSION_FORMAT.match(v)]
+    if not seen:
         return current
-    major, minor, patch = (int(x) for x in current.split("."))
+    major, minor, patch = max(tuple(int(x) for x in v.split(".")) for v in seen)
     return f"{major}.{minor}.{patch + 1}"
 
 
@@ -239,6 +241,14 @@ def build_child(job, version: str = "") -> dict:
     if not BUILD_BAT.exists():
         raise PublishError(f"Missing: {BUILD_BAT}")
     if version:
+        # Checked before the build, not after: finding out at publish time
+        # means a several-minute build spent on a number that can't be used.
+        tags = git_status()["tags"]
+        if _tag_taken(f"v{version.strip().lstrip('v')}", tags):
+            raise PublishError(
+                f"v{version} is already published — build "
+                f"{suggest_next_version(CURRENT_VERSION, tags)} instead."
+            )
         write_version(version)
 
     job.set_stages({"build": 1.0})
@@ -343,6 +353,15 @@ def publish_release(
     installer = Path(installer_path)
     if not installer.exists():
         raise PublishError(f"The installer is missing: {installer}. Build it again first.")
+    # The app inside an installer reports the version it was built as. Ship
+    # it under a different tag and every copy keeps announcing an update to
+    # the release it already is — which is how v1.2.3 ended up carrying 1.2.2.
+    built = re.match(r"Softcut-Setup-(\d+\.\d+\.\d+)\.exe$", installer.name)
+    if built and built.group(1) != version:
+        raise PublishError(
+            f"The latest installer is {installer.name}, but this would publish "
+            f"v{version}. Build v{version} first, or publish v{built.group(1)}."
+        )
 
     status = git_status()
     if not status["is_repo"]:
@@ -432,7 +451,7 @@ def describe() -> dict:
     exe = _latest_installer()
     return {
         "current_version": CURRENT_VERSION,
-        "suggested_version": suggest_next_version(CURRENT_VERSION),
+        "suggested_version": suggest_next_version(CURRENT_VERSION, status["tags"]),
         "git": status,
         "has_token": has_secret(GITHUB_SECRET),
         "latest_installer": str(exe) if exe else "",

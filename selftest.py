@@ -1180,6 +1180,8 @@ def test_publish() -> None:
           publish.suggest_next_version("1.0.0") == "1.0.1")
     check("a non-numeric version is left alone rather than guessed at",
           publish.suggest_next_version("nightly") == "nightly")
+    check("the suggestion skips past versions already published",
+          publish.suggest_next_version("1.2.2", ["v1.0.3", "v1.2.3"]) == "1.2.4")
     check("an https remote URL is parsed to owner/repo",
           publish._owner_repo("https://github.com/HassaanBM/Video-Editor.git")
           == "HassaanBM/Video-Editor")
@@ -1339,6 +1341,19 @@ def test_publish() -> None:
         except publish.PublishError as exc:
             check("a missing installer file is refused",
                   "missing" in str(exc).lower(), str(exc))
+
+        # An installer built as one version can't go out under another tag.
+        mismatched = installer.parent / "Softcut-Setup-1.2.2.exe"
+        mismatched.write_bytes(b"stand-in installer")
+        try:
+            publish.publish_release(FakeJob(), "1.2.3", "notes", str(mismatched),
+                                    dry_run=True)
+            check("an installer built as another version is refused", False)
+        except publish.PublishError as exc:
+            check("an installer built as another version is refused",
+                  "1.2.2" in str(exc), str(exc))
+        finally:
+            mismatched.unlink(missing_ok=True)
     finally:
         publish.git_status = real_status
         publish._run_git = real_run_git
