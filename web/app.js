@@ -974,6 +974,7 @@ let streamWarnTimer = 0;
 
 function connectEvents() {
   const es = new EventSource('/api/jobs/stream');
+  S.events = es;
 
   es.onopen = () => {
     clearTimeout(streamWarnTimer);
@@ -984,7 +985,11 @@ function connectEvents() {
     try { handleJob(JSON.parse(ev.data)); } catch {}
   };
 
+  // Softcut was quit from this or any other open tab.
+  es.addEventListener('quit', showClosedScreen);
+
   es.onerror = () => {
+    if (S.quitting) return;
     // EventSource reconnects by itself; only complain if it stays down.
     clearTimeout(streamWarnTimer);
     streamWarnTimer = setTimeout(() => {
@@ -1000,6 +1005,24 @@ function connectEvents() {
     }, 5000);
   };
 }
+
+function showClosedScreen() {
+  S.quitting = true;
+  clearTimeout(streamWarnTimer);
+  if (S.events) S.events.close();
+  document.body.innerHTML = '<main class="closedscreen"><h1>Softcut is closed</h1>'
+    + '<p>You can close this tab. To use Softcut again, open it the same way '
+    + 'you started it.</p></main>';
+}
+
+$('#navQuit').onclick = async () => {
+  if (!confirm('Quit Softcut?\n\nAnything still running — a render, a download — '
+    + 'will be stopped.')) return;
+  S.quitting = true;
+  if (S.events) S.events.close();
+  try { await api('/api/quit', { method: 'POST' }); } catch {}
+  showClosedScreen();
+};
 
 /* ─────────────────────────────────────────────────────────── project ─── */
 
@@ -3865,7 +3888,10 @@ function doPublish(dryRun) {
 }
 $('#publishDirtyCopy').onclick = async () => {
   try {
-    await navigator.clipboard.writeText($('#publishDirtyCmd').textContent);
+    // One command per line, ending in a newline: pasted into either
+    // Command Prompt or PowerShell, each line runs in turn. (A `;` or `&&`
+    // joining them only works in one of the two.)
+    await navigator.clipboard.writeText($('#publishDirtyCmd').textContent.trim() + '\n');
     toast('Copied — paste it in a terminal in this project\'s folder.');
   } catch (e) { toast('Could not copy — select the text by hand instead.', true); }
 };

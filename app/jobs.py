@@ -146,6 +146,28 @@ class JobManager:
         except RuntimeError:
             pass
 
+    def close_streams(self) -> None:
+        """Ends every open progress stream (a `None` tells it to stop).
+
+        Safe from any thread. Used when quitting: a stream never ends on its
+        own, so the server would otherwise sit out its shutdown timeout and
+        print a cancelled-task traceback on the way out.
+        """
+        if not self._loop:
+            return
+
+        def deliver() -> None:
+            for q in list(self._subscribers):
+                try:
+                    q.put_nowait(None)
+                except asyncio.QueueFull:
+                    pass
+
+        try:
+            self._loop.call_soon_threadsafe(deliver)
+        except RuntimeError:
+            pass
+
     # ----------------------------------------------------------------- api ---
     def submit(self, kind: str, title: str, fn: Callable[[Job], dict]) -> Job:
         job = Job(id=uuid.uuid4().hex[:12], kind=kind, title=title)

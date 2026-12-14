@@ -54,6 +54,13 @@
                  1.65 0 0 0-1.51 1z"/>
       </svg>
     </button>
+    <button class="iconbtn" id="navQuit" title="Quit Softcut" aria-label="Quit Softcut">
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+        <line x1="12" y1="2" x2="12" y2="12"/>
+      </svg>
+    </button>
     <div class="exportwrap" id="exportWrap" hidden>
       <button class="exportbtn" id="exportBtn">Export <span class="car">▾</span></button>
       <div class="exportmenu" id="exportMenu">
@@ -575,7 +582,8 @@
           <div class="field" id="publishDirtyHelp" hidden>
             <label>Run this in this project's folder, then try again</label>
             <div class="row">
-              <code class="copycmd" id="publishDirtyCmd">git add -A; git commit -m "Prep release"</code>
+              <code class="copycmd" id="publishDirtyCmd">git add -A
+git commit -m "Prep release"</code>
               <button class="ghost small" id="publishDirtyCopy" type="button">Copy</button>
             </div>
           </div>

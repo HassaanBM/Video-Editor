@@ -443,6 +443,12 @@ output { color: var(--ink-2); font-variant-numeric: tabular-nums; font-weight: v
 }
 .linkbtn:hover { background: var(--hover-surface); border-color: var(--hover-line); }
 
+.closedscreen {
+  min-height: 100vh; display: grid; place-content: center; text-align: center;
+  gap: var(--s-2); padding: var(--s-5); color: var(--ink);
+}
+.closedscreen p { color: var(--muted); max-width: 420px; }
+
 .copycmd {
   flex: 1 1 auto; font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
   font-size: var(--t-sm); background: var(--raised); border: 1px solid var(--line);

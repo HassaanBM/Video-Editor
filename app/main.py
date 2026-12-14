@@ -1342,6 +1342,9 @@ async def api_jobs_stream(request: Request) -> StreamingResponse:
                 except asyncio.TimeoutError:
                     yield ": keepalive\n\n"
                     continue
+                if payload is None:     # manager.close_streams(): quitting
+                    yield "event: quit\ndata: {}\n\n"
+                    break
                 yield f"data: {json.dumps(payload)}\n\n"
         finally:
             manager.unsubscribe(queue)
@@ -1418,6 +1421,42 @@ async def api_reveal(payload: dict) -> JSONResponse:
 
 # ------------------------------------------------------------------ launcher --
 
+_server = None
+_quit_requested = False
+
+
+@app.post("/api/quit")
+async def api_quit() -> JSONResponse:
+    """Closes Softcut from inside the app.
+
+    A Mac build has no console window to close at all, and on Windows the
+    console is easy to lose behind other windows — so quitting lives in the
+    app itself. Anything still running is cancelled first, the same as its
+    own Cancel button, so a render doesn't leave ffmpeg behind.
+    """
+    global _quit_requested
+    _quit_requested = True
+    for job in manager.active():
+        manager.cancel(job["id"])
+    threading.Thread(target=_stop_server_soon, name="softcut-quit", daemon=True).start()
+    return JSONResponse({"ok": True})
+
+
+def _stop_server_soon() -> None:
+    # Lets this reply reach the browser first, then gives a cancelled job a
+    # few seconds to actually wind down before the server goes away.
+    time.sleep(0.4)
+    deadline = time.time() + 5
+    while manager.active() and time.time() < deadline:
+        time.sleep(0.2)
+    manager.close_streams()
+    time.sleep(0.2)
+    if _server is not None:
+        _server.should_exit = True
+    else:
+        os._exit(0)     # started some other way (e.g. `uvicorn app.main:app`)
+
+
 def _port_busy(host: str, port: int) -> bool:
     import socket
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -1484,16 +1523,28 @@ def main() -> None:
         print("   Opening your browser...")
         print()
 
+    global _server
+    _server = uvicorn.Server(uvicorn.Config(
+        app, host=settings.host, port=settings.port,
+        log_level="warning", access_log=False,
+        # The browser's live-progress stream never closes on its own; without
+        # a cap, a graceful shutdown would wait on it forever.
+        timeout_graceful_shutdown=3,
+    ))
     try:
-        uvicorn.run(
-            app, host=settings.host, port=settings.port,
-            log_level="warning", access_log=False,
-        )
+        _server.run()
     except Exception as exc:
         _hold_window(f"   ERROR: Softcut stopped unexpectedly: {exc}")
         raise
-    else:
-        _hold_window("   Softcut has stopped. You can close this window.")
+
+    if _quit_requested:
+        # Closed on purpose from the app: let the console window go too,
+        # instead of asking for Enter. os._exit so a stray non-daemon thread
+        # can't keep a closed app lingering in the background.
+        print("   Softcut was closed from the app.")
+        sys.stdout.flush()
+        os._exit(0)
+    _hold_window("   Softcut has stopped. You can close this window.")
 
 
 if __name__ == "__main__":
